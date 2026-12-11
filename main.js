@@ -286,14 +286,14 @@
     let managedScrollBound = false;
     let managedScrollHandler = null;
     let managedScrollWindow = null;
-    const refreshManagedHostVisibility = ($) => {
+    const refreshManagedHostVisibility = ($, scrollerEl) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
         let atBottom = true;
         try {
-            const $chat = $('#chat');
-            if ($chat.length && $chat[0]) {
-                const el = $chat[0];
+            // 虛擬化可能把捲動放在 #chat 的子層，優先採用實際被捲動的元素
+            const el = scrollerEl || ($('#chat')[0]);
+            if (el && typeof el.scrollHeight === 'number' && (el.clientHeight || 0) > 0) {
                 atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) <= 48;
             }
         } catch (e) { atBottom = true; }
@@ -318,7 +318,8 @@
                 const t = ev && ev.target;
                 // 只回應聊天區自身的捲動（含文件捲動），忽略面板內部等其它捲動
                 if (!t || t === chatEl || (t.nodeType === 9) || (t.contains && chatEl.contains(t))) {
-                    refreshManagedHostVisibility($);
+                    const scroller = (t && t.nodeType === 1 && typeof t.scrollHeight === 'number') ? t : chatEl;
+                    refreshManagedHostVisibility($, scroller);
                 }
             } catch (e) { /* ignore */ }
         };
