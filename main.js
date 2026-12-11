@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.7';
+    const ACU_UI_VERSION = 'v23.8';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -280,19 +280,77 @@
         } catch (e) { /* ignore */ }
     };
 
-    // 停靠模式：面板恆顯示於輸入框上方（不隨捲動顯隱、不做 fixed 覆蓋）。
-    // 保留監聽相關變數供 destroy 清理邏輯沿用；此模式不再掛任何 scroll/click 監聽。
+    // 停靠模式：面板停在輸入框上方（一般文件流，不覆蓋內容）。
+    // 追加：聊天區「向上捲動」時自動隱藏面板（讓出空間看歷史），捲回接近底部時自動顯示。
     let managedScrollBound = false;
     let managedScrollHandler = null;
     let managedScrollWindow = null;
     let managedClickHandler = null;
-    const refreshManagedHostVisibility = ($) => {
+    const managedScrollState = { hidden: false, scroller: null };
+    const managedIsNearBottom = (el) => {
+        if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return true;
+        return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 16;
+    };
+    // 找出 #chat 內真正在捲動的元素（虛擬化可能把捲動放在子層，或文件層）
+    const resolveChatScroller = () => {
+        const chatEl = $('#chat')[0];
+        if (!chatEl) return null;
+        let best = chatEl;
+        let bestDiff = (chatEl.scrollHeight || 0) - (chatEl.clientHeight || 0);
+        try {
+            const nodes = chatEl.querySelectorAll('*');
+            for (let i = 0; i < nodes.length; i++) {
+                const n = nodes[i];
+                const d = (n.scrollHeight || 0) - (n.clientHeight || 0);
+                if (d > bestDiff + 8 && d > 24) { best = n; bestDiff = d; }
+            }
+        } catch (e) { /* ignore */ }
+        return best;
+    };
+    const setManagedAutohide = ($, hide) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
-        try { $host.css('display', ''); } catch (e) { /* ignore */ }
+        managedScrollState.hidden = !!hide;
+        try { $host.toggleClass('acu-autohide', !!hide); } catch (e) { /* ignore */ }
+    };
+    const refreshManagedHostVisibility = ($) => {
+        // 只保證容器存在；顯隱由捲動方向（上下）決定，見 bindManagedHostScroll
+        const $host = $('#' + ACU_MANAGED_HOST_ID);
+        if ($host.length && managedScrollState.hidden) $host.addClass('acu-autohide');
     };
     const bindManagedHostScroll = ($) => {
         if (managedScrollBound) return;
+        // #chat 可能位於上層視窗（插件若在 iframe 內），要用擁有 #chat 的 window 監聽捲動
+        let win = window;
+        try {
+            const chatEl = $('#chat')[0];
+            if (chatEl && chatEl.ownerDocument && chatEl.ownerDocument.defaultView) win = chatEl.ownerDocument.defaultView;
+        } catch (e) { /* ignore */ }
+        managedScrollWindow = win;
+        managedScrollHandler = (ev) => {
+            try {
+                const chatEl = $('#chat')[0];
+                if (!chatEl) return;
+                let el = (ev && ev.target && ev.target.nodeType === 1) ? ev.target : null;
+                // 只回應「聊天區內」的捲動；忽略 textarea 等其它區域
+                if (!el || (el !== chatEl && !(chatEl.contains && chatEl.contains(el)))) {
+                    el = managedScrollState.scroller && managedScrollState.scroller.isConnected ? managedScrollState.scroller : resolveChatScroller();
+                    managedScrollState.scroller = el;
+                }
+                if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return;
+                const prev = (typeof el.__acuLastScrollTop === 'number') ? el.__acuLastScrollTop : el.scrollTop;
+                const st = el.scrollTop;
+                el.__acuLastScrollTop = st;
+                const scrollingUp = st < prev - 2;
+                if (scrollingUp) {
+                    if (!managedScrollState.hidden) setManagedAutohide($, true);
+                } else if (managedIsNearBottom(el) && managedScrollState.hidden) {
+                    setManagedAutohide($, false);
+                }
+            } catch (e) { /* ignore */ }
+        };
+        try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
+        try { win.addEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
         managedScrollBound = true;
     };
 
@@ -973,6 +1031,7 @@
                 .acu-managed-host { position: relative; width: 100%; max-width: 100%; margin: 4px 0 2px 0; z-index: 5; display: block; box-sizing: border-box; }
                 .acu-managed-host > .acu-wrapper { margin: 0; width: 100%; z-index: auto; }
                 .acu-managed-host .acu-data-display { max-height: 42vh; overflow-y: auto; }
+                .acu-managed-host.acu-autohide { display: none; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
@@ -5273,6 +5332,7 @@ ${allTableNames.map(tName => {
                     managedScrollWindow = null;
                 }
                 managedScrollBound = false;
+                managedScrollState.hidden = false;
             }
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
