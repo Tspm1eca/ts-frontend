@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.5';
+    const ACU_UI_VERSION = 'v23.6';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -286,6 +286,17 @@
     let managedScrollBound = false;
     let managedScrollHandler = null;
     let managedScrollWindow = null;
+    let managedClickHandler = null;
+    // 酒館的抽屜/設置/彈窗打開時，主面板要讓位，避免蓋住內容
+    const isSTOverlayOpen = ($) => {
+        try {
+            if ($('#left-nav-panel.openDrawer, #right-nav-panel.openDrawer, .drawer-content.openDrawer').length) return true;
+            if ($('dialog[open]').length) return true;
+            if ($('#character_popup:visible').length) return true;
+            if ($('.acu-edit-overlay:visible').length) return true;
+        } catch (e) { /* ignore */ }
+        return false;
+    };
     const refreshManagedHostVisibility = ($, scrollerEl) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
@@ -300,7 +311,9 @@
         // 面板展開時即使捲動也保持顯示，避免操作到一半突然消失
         let expanded = false;
         try { expanded = $host.find('.acu-data-display.visible').length > 0; } catch (e) { expanded = false; }
-        $host.css('display', (atBottom || expanded) ? '' : 'none');
+        let overlay = false;
+        try { overlay = isSTOverlayOpen($); } catch (e) { overlay = false; }
+        $host.css('display', (!overlay && (atBottom || expanded)) ? '' : 'none');
     };
     const bindManagedHostScroll = ($) => {
         if (managedScrollBound) return;
@@ -325,6 +338,11 @@
         };
         try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
         try { win.addEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
+        // 點擊後延遲重算：酒館是用點擊切換抽屜/設置的顯示狀態
+        managedClickHandler = () => {
+            setTimeout(() => { try { refreshManagedHostVisibility($); } catch (e) { /* ignore */ } }, 80);
+        };
+        try { win.document.addEventListener('click', managedClickHandler, true); } catch (e) { /* ignore */ }
         managedScrollBound = true;
     };
 
@@ -1000,7 +1018,7 @@
                 ${themeCss}
                 .acu-wrapper { position: relative; width: 100%; margin: 10px 0 10px 0; z-index: 20000; display: flex; flex-direction: column; contain: layout; }
                 /* TauriTavern 托管模式：#chat 之外的悬浮挂载容器（避免 foreign direct child） */
-                .acu-managed-host { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; width: min(920px, calc(100vw - 16px)); z-index: 20000; pointer-events: none; }
+                .acu-managed-host { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; width: min(920px, calc(100vw - 16px)); z-index: 900; pointer-events: none; }
                 .acu-managed-host > .acu-wrapper { margin: 0; pointer-events: auto; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
@@ -5296,7 +5314,9 @@ ${allTableNames.map(tName => {
                     const sw = managedScrollWindow || window;
                     try { sw.removeEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
                     try { sw.removeEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
+                    if (managedClickHandler) { try { sw.document.removeEventListener('click', managedClickHandler, true); } catch (e) { /* ignore */ } }
                     managedScrollHandler = null;
+                    managedClickHandler = null;
                     managedScrollWindow = null;
                 }
                 managedScrollBound = false;
