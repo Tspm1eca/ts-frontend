@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.11';
+    const ACU_UI_VERSION = 'v23.12';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -310,8 +310,37 @@
     const setManagedAutohide = ($, hide) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
-        managedScrollState.hidden = !!hide;
-        try { $host.toggleClass('acu-autohide', !!hide); } catch (e) { /* ignore */ }
+        hide = !!hide;
+        if (hide === managedScrollState.hidden) return;
+        // 顯隱會改變版面高度（display:none 會收回佔位）。為了「不留下空白、又不讓內容跳動」，
+        // 在切換前後用一個可見訊息的錨點量測位移，並把 scrollTop 補回去，使該訊息固定在原畫面位置。
+        let scroller = null;
+        let anchor = null;
+        let anchorTop = 0;
+        try {
+            scroller = (managedScrollState.scroller && managedScrollState.scroller.isConnected)
+                ? managedScrollState.scroller : resolveChatScroller();
+            if (scroller) {
+                const sr = scroller.getBoundingClientRect();
+                let list = scroller.querySelectorAll('.mes');
+                if (!list || !list.length) list = scroller.children;
+                for (let i = 0; i < list.length; i++) {
+                    const r = list[i].getBoundingClientRect();
+                    if (r.height > 0 && r.bottom > sr.top + 1 && r.top < sr.bottom - 1) { anchor = list[i]; anchorTop = r.top; break; }
+                }
+            }
+        } catch (e) { /* ignore */ }
+        managedScrollState.hidden = hide;
+        try { $host.toggleClass('acu-autohide', hide); } catch (e) { /* ignore */ }
+        if (anchor && scroller) {
+            try {
+                const delta = anchor.getBoundingClientRect().top - anchorTop;
+                if (delta) {
+                    managedScrollState.ignoreScrollUntil = Date.now() + 300;
+                    scroller.scrollTop += delta;
+                }
+            } catch (e) { /* ignore */ }
+        }
     };
     const refreshManagedHostVisibility = ($) => {
         // 只保證容器存在；顯隱由捲動方向（上下）決定，見 bindManagedHostScroll
@@ -324,12 +353,15 @@
         try {
             if (!el || !el.isConnected) el = resolveChatScroller();
             if (!el) return;
-            // 隱藏用 visibility（保留版面高度），版面完全不變 → 可立即隱藏而不會讓聊天內容跳動，
-            // 也就不需要「離底部多遠才隱藏」或補貼 scrollTop 的計算。
+            const $host = $('#' + ACU_MANAGED_HOST_ID);
             if (managedIsNearBottom(el)) {
                 if (managedScrollState.hidden) setManagedAutohide($, false);
             } else if (managedScrollState.lastDir === 'up' && !managedScrollState.hidden) {
-                setManagedAutohide($, true);
+                // 離底部超過面板高度才隱藏：太靠近底部時隱藏會把可捲範圍縮小，
+                // 配合錨點補償雖可，但仍以避開邊界最穩，也避免貼底時反覆顯隱。
+                const hostH = ($host.length && $host.outerHeight) ? ($host.outerHeight() || 0) : 0;
+                const dist = (el.scrollHeight || 0) - el.scrollTop - (el.clientHeight || 0);
+                if (dist > hostH + 24) setManagedAutohide($, true);
             }
         } catch (e) { /* ignore */ }
     };
@@ -368,6 +400,8 @@
                 if (st > prev + 1) managedScrollState.lastDir = 'down';
                 else if (st < prev - 1) managedScrollState.lastDir = 'up';
                 managedScrollState.scroller = el;
+                // 程式造成的捲動（隱藏/顯示面板時補償 scrollTop）不再觸發顯隱判斷，避免來回跳動
+                if (managedScrollState.ignoreScrollUntil && Date.now() < managedScrollState.ignoreScrollUntil) return;
                 // 停止捲動 140ms 後再評估顯隱
                 if (managedScrollState.timer) { try { clearTimeout(managedScrollState.timer); } catch (e) { /* ignore */ } }
                 managedScrollState.timer = setTimeout(() => { evaluateManagedAutohide($, el); }, 140);
@@ -1055,8 +1089,7 @@
                 .acu-managed-host { position: relative; width: 100%; max-width: 100%; margin: 4px 0 2px 0; z-index: 5; display: block; box-sizing: border-box; }
                 .acu-managed-host > .acu-wrapper { margin: 0; width: 100%; z-index: auto; }
                 .acu-managed-host .acu-data-display { max-height: 42vh; overflow-y: auto; }
-                .acu-managed-host { transition: opacity 0.12s ease; }
-                .acu-managed-host.acu-autohide { opacity: 0; visibility: hidden; pointer-events: none; }
+                .acu-managed-host.acu-autohide { display: none; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
