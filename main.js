@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.6';
+    const ACU_UI_VERSION = 'v23.7';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -257,92 +257,42 @@
         return $host;
     };
 
-    // 把悬浮条贴在输入区上方（固定定位，与 #chat 布局解耦）
+    // 把面板以一般文件流停靠在輸入框上方（插在 #send_form 之前），不做 fixed 覆蓋。
+    // 参考 Choice：面板佔用輸入區上方空間，聊天內容只在相對位置捲動，不會被蓋住。
+    // insertBefore 前先判斷 nextSibling，避免 resync 高頻觸發時反覆搬移 DOM、丟失捲動位置。
     const updateManagedHostPosition = ($) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length || !$host[0]) return;
-        let win = window;
-        try { win = $host[0].ownerDocument.defaultView || window; } catch (e) { /* ignore */ }
-        const vh = win.innerHeight || (win.document && win.document.documentElement && win.document.documentElement.clientHeight) || 0;
-        let $send = $('#send_form');
-        if (!$send.length) $send = $('#form_sheld');
-        let bottom = 84;
         try {
-            if ($send.length && $send[0]) {
-                const r = $send[0].getBoundingClientRect();
-                if (r && r.top > 0) bottom = Math.max(8, Math.round(vh - r.top + 8));
-            } else {
-                const $chat = $('#chat');
-                if ($chat.length && $chat[0]) {
-                    const r = $chat[0].getBoundingClientRect();
-                    if (r) bottom = Math.max(8, Math.round(vh - r.bottom + 8));
+            const $sendForm = $('#send_form');
+            if ($sendForm.length && $sendForm[0] && $sendForm[0].parentNode) {
+                if ($host[0].nextElementSibling !== $sendForm[0]) {
+                    $sendForm[0].parentNode.insertBefore($host[0], $sendForm[0]);
                 }
+                return;
             }
+            const $formSheld = $('#form_sheld');
+            if ($formSheld.length) {
+                if ($host.parent()[0] !== $formSheld[0]) $formSheld.append($host);
+                return;
+            }
+            if (!$host.parent().length) $('body').append($host);
         } catch (e) { /* ignore */ }
-        $host.css('bottom', bottom + 'px');
     };
 
-    // 托管模式：只在「接近聊天底部」時顯示浮動面板；捲動離開底部就隱藏（行為接近原本貼底的面板）
+    // 停靠模式：面板恆顯示於輸入框上方（不隨捲動顯隱、不做 fixed 覆蓋）。
+    // 保留監聽相關變數供 destroy 清理邏輯沿用；此模式不再掛任何 scroll/click 監聽。
     let managedScrollBound = false;
     let managedScrollHandler = null;
     let managedScrollWindow = null;
     let managedClickHandler = null;
-    // 酒館的抽屜/設置/彈窗打開時，主面板要讓位，避免蓋住內容
-    const isSTOverlayOpen = ($) => {
-        try {
-            if ($('#left-nav-panel.openDrawer, #right-nav-panel.openDrawer, .drawer-content.openDrawer').length) return true;
-            if ($('dialog[open]').length) return true;
-            if ($('#character_popup:visible').length) return true;
-            if ($('.acu-edit-overlay:visible').length) return true;
-        } catch (e) { /* ignore */ }
-        return false;
-    };
-    const refreshManagedHostVisibility = ($, scrollerEl) => {
+    const refreshManagedHostVisibility = ($) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
-        let atBottom = true;
-        try {
-            // 虛擬化可能把捲動放在 #chat 的子層，優先採用實際被捲動的元素
-            const el = scrollerEl || ($('#chat')[0]);
-            if (el && typeof el.scrollHeight === 'number' && (el.clientHeight || 0) > 0) {
-                atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) <= 48;
-            }
-        } catch (e) { atBottom = true; }
-        // 面板展開時即使捲動也保持顯示，避免操作到一半突然消失
-        let expanded = false;
-        try { expanded = $host.find('.acu-data-display.visible').length > 0; } catch (e) { expanded = false; }
-        let overlay = false;
-        try { overlay = isSTOverlayOpen($); } catch (e) { overlay = false; }
-        $host.css('display', (!overlay && (atBottom || expanded)) ? '' : 'none');
+        try { $host.css('display', ''); } catch (e) { /* ignore */ }
     };
     const bindManagedHostScroll = ($) => {
         if (managedScrollBound) return;
-        // #chat 可能位於上層視窗（插件若在 iframe 內），要用擁有 #chat 的 window 監聽捲動
-        let win = window;
-        try {
-            const chatEl = $('#chat')[0];
-            if (chatEl && chatEl.ownerDocument && chatEl.ownerDocument.defaultView) win = chatEl.ownerDocument.defaultView;
-        } catch (e) { /* ignore */ }
-        managedScrollWindow = win;
-        managedScrollHandler = (ev) => {
-            try {
-                const chatEl = $('#chat')[0];
-                if (!chatEl) { refreshManagedHostVisibility($); return; }
-                const t = ev && ev.target;
-                // 只回應聊天區自身的捲動（含文件捲動），忽略面板內部等其它捲動
-                if (!t || t === chatEl || (t.nodeType === 9) || (t.contains && chatEl.contains(t))) {
-                    const scroller = (t && t.nodeType === 1 && typeof t.scrollHeight === 'number') ? t : chatEl;
-                    refreshManagedHostVisibility($, scroller);
-                }
-            } catch (e) { /* ignore */ }
-        };
-        try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
-        try { win.addEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
-        // 點擊後延遲重算：酒館是用點擊切換抽屜/設置的顯示狀態
-        managedClickHandler = () => {
-            setTimeout(() => { try { refreshManagedHostVisibility($); } catch (e) { /* ignore */ } }, 80);
-        };
-        try { win.document.addEventListener('click', managedClickHandler, true); } catch (e) { /* ignore */ }
         managedScrollBound = true;
     };
 
@@ -1017,9 +967,12 @@
                 .acu-wrapper { --acu-highlight: #d35400; --acu-highlight-bg: rgba(211, 84, 0, 0.1); --acu-title-color: var(--acu-text-main); z-index: 20000; }
                 ${themeCss}
                 .acu-wrapper { position: relative; width: 100%; margin: 10px 0 10px 0; z-index: 20000; display: flex; flex-direction: column; contain: layout; }
-                /* TauriTavern 托管模式：#chat 之外的悬浮挂载容器（避免 foreign direct child） */
-                .acu-managed-host { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; width: min(920px, calc(100vw - 16px)); z-index: 900; pointer-events: none; }
-                .acu-managed-host > .acu-wrapper { margin: 0; pointer-events: auto; }
+                /* TauriTavern 托管模式：#chat 之外的停靠容器（避免 foreign direct child）。
+                   参考 Choice 的做法：面板不再 fixed 覆蓋聊天，而是以一般文件流插在 #send_form
+                   之前（輸入框上方），隨輸入區一起佔位，永遠不會蓋住聊天底部的內容。 */
+                .acu-managed-host { position: relative; width: 100%; max-width: 100%; margin: 4px 0 2px 0; z-index: 5; display: block; box-sizing: border-box; }
+                .acu-managed-host > .acu-wrapper { margin: 0; width: 100%; z-index: auto; }
+                .acu-managed-host .acu-data-display { max-height: 42vh; overflow-y: auto; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
