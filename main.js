@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.4';
+    const ACU_UI_VERSION = 'v23.5';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -280,6 +280,51 @@
             }
         } catch (e) { /* ignore */ }
         $host.css('bottom', bottom + 'px');
+    };
+
+    // 托管模式：只在「接近聊天底部」時顯示浮動面板；捲動離開底部就隱藏（行為接近原本貼底的面板）
+    let managedScrollBound = false;
+    let managedScrollHandler = null;
+    let managedScrollWindow = null;
+    const refreshManagedHostVisibility = ($) => {
+        const $host = $('#' + ACU_MANAGED_HOST_ID);
+        if (!$host.length) return;
+        let atBottom = true;
+        try {
+            const $chat = $('#chat');
+            if ($chat.length && $chat[0]) {
+                const el = $chat[0];
+                atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) <= 48;
+            }
+        } catch (e) { atBottom = true; }
+        // 面板展開時即使捲動也保持顯示，避免操作到一半突然消失
+        let expanded = false;
+        try { expanded = $host.find('.acu-data-display.visible').length > 0; } catch (e) { expanded = false; }
+        $host.css('display', (atBottom || expanded) ? '' : 'none');
+    };
+    const bindManagedHostScroll = ($) => {
+        if (managedScrollBound) return;
+        // #chat 可能位於上層視窗（插件若在 iframe 內），要用擁有 #chat 的 window 監聽捲動
+        let win = window;
+        try {
+            const chatEl = $('#chat')[0];
+            if (chatEl && chatEl.ownerDocument && chatEl.ownerDocument.defaultView) win = chatEl.ownerDocument.defaultView;
+        } catch (e) { /* ignore */ }
+        managedScrollWindow = win;
+        managedScrollHandler = (ev) => {
+            try {
+                const chatEl = $('#chat')[0];
+                if (!chatEl) { refreshManagedHostVisibility($); return; }
+                const t = ev && ev.target;
+                // 只回應聊天區自身的捲動（含文件捲動），忽略面板內部等其它捲動
+                if (!t || t === chatEl || (t.nodeType === 9) || (t.contains && chatEl.contains(t))) {
+                    refreshManagedHostVisibility($);
+                }
+            } catch (e) { /* ignore */ }
+        };
+        try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
+        try { win.addEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
+        managedScrollBound = true;
     };
 
     const getIconForTableName = (name) => {
@@ -3101,8 +3146,7 @@ ${allTableNames.map(tName => {
 
             const hiddenTables = getHiddenTables();
             const showDash = config.showDashboard !== false;
-            // 托管模式下把仪表盘强制为「导航悬浮窗(panel)」，避免注入 #chat 的 .mes_block
-            const dashPos = isManagedChatSurface() ? 'panel' : config.dashboardPosition;
+            const dashPos = config.dashboardPosition;
             const activeTab = getActiveTabState();
             let currentTabName = activeTab;
 
@@ -3598,10 +3642,12 @@ ${allTableNames.map(tName => {
         const $wrapper = $('.acu-wrapper');
         if ($wrapper.length) {
             if (managed) {
-                // 托管模式：主面板固定挂在 #chat 之外的宿主容器里
+                // 托管模式：主面板固定挂在 #chat 之外的宿主容器里；只在貼近底部時顯示
                 const $host = getOrCreateManagedHost($);
                 if ($wrapper.parent()[0] !== $host[0]) $host.append($wrapper);
                 updateManagedHostPosition($);
+                bindManagedHostScroll($);
+                refreshManagedHostVisibility($);
             } else if (config.frontendPosition === 'message') {
                 if ($chat.length) {
                     const $lastMes = $chat.find('.mes').last();
@@ -3620,17 +3666,17 @@ ${allTableNames.map(tName => {
             }
         }
 
-        const dashPos = managed ? 'panel' : config.dashboardPosition;
+        const dashPos = config.dashboardPosition;
         const $aiBlock = getLatestAiMessageBlock($);
         if ($aiBlock.length) {
             const $dash = $('.acu-embedded-dashboard-container');
             const $opts = $('.acu-embedded-options-container');
-            if (!managed && $dash.length && $dash.parent()[0] !== $aiBlock[0]) {
+            if ($dash.length && $dash.parent()[0] !== $aiBlock[0]) {
                 if ($opts.length && $opts.parent()[0] === $aiBlock[0]) $opts.before($dash);
                 else $aiBlock.append($dash);
             }
             if ($opts.length && $opts.parent()[0] !== $aiBlock[0]) $aiBlock.append($opts);
-            if (!managed && !$('.acu-embedded-dashboard-container').length && lastEmbeddedDashPayload && config.showDashboard !== false && dashPos === 'embedded') {
+            if (!$('.acu-embedded-dashboard-container').length && lastEmbeddedDashPayload && config.showDashboard !== false && dashPos === 'embedded') {
                 injectEmbeddedDashboard(lastEmbeddedDashPayload.htmlContent, lastEmbeddedDashPayload.themeClass, lastEmbeddedDashPayload.cssVars);
             }
             if (!$('.acu-embedded-options-container').length && lastEmbeddedOptPayload && config.showOptionPanel !== false) {
@@ -3638,7 +3684,7 @@ ${allTableNames.map(tName => {
             }
         }
 
-        const wantDash = !managed && config.showDashboard !== false && dashPos === 'embedded';
+        const wantDash = config.showDashboard !== false && dashPos === 'embedded';
         const dashMissing = wantDash && $aiBlock.length && !$('.acu-embedded-dashboard-container').length;
         return !$('.acu-wrapper').length || dashMissing;
     };
@@ -3730,10 +3776,12 @@ ${allTableNames.map(tName => {
 
         if (managed) {
             // 托管模式：主面板挂到 #chat 之外的悬浮容器，绝不成为 #chat 的直接子节点；
-            // 也不监听 #chat（虚拟化重挂载会产生高频 mutation，导致无谓重绘）。
+            // 用轻量 scroll 监听（非 MutationObserver）在贴近底部时显示、离开底部时隐藏。
             const $host = getOrCreateManagedHost($);
             $host.append($newContent);
             updateManagedHostPosition($);
+            bindManagedHostScroll($);
+            refreshManagedHostVisibility($);
             return;
         }
 
@@ -5243,6 +5291,14 @@ ${allTableNames.map(tName => {
                 $(`#${SCRIPT_ID}-styles`).remove();
                 $('.acu-wrapper, .acu-edit-overlay, .acu-cell-menu, .acu-quick-view-overlay, .acu-popup-overlay').remove();
                 $('#' + ACU_MANAGED_HOST_ID).remove();
+                if (managedScrollHandler) {
+                    const sw = managedScrollWindow || window;
+                    try { sw.removeEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
+                    try { sw.removeEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
+                    managedScrollHandler = null;
+                    managedScrollWindow = null;
+                }
+                managedScrollBound = false;
             }
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
