@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.3';
+    const ACU_UI_VERSION = 'v23.4';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -221,6 +221,65 @@
             $: window.jQuery || w.jQuery,
             getDB: () => w.AutoCardUpdaterAPI || window.AutoCardUpdaterAPI
         };
+    };
+
+    /* ===== TauriTavern 托管 ChatSurface（聊天 DOM 虚拟化）兼容层 =====
+     * 官方约定：用 window.__TAURITAVERN__.api.chatSurface.isManagedOwnershipRequired() 判断；
+     * 结果在整页生命周期内不变，只有在确实取到 API 时才冻结结果。
+     * 托管模式下 #chat 的直接子节点只能由宿主管理，因此主面板必须挂到 #chat 之外。 */
+    const ACU_MANAGED_HOST_ID = 'acu-managed-host';
+    let managedChatSurfaceCache = null;
+    const isManagedChatSurface = () => {
+        if (managedChatSurfaceCache !== null) return managedChatSurfaceCache;
+        let wins = [];
+        try { wins = resolveAcuHostWindows() || []; } catch (e) { wins = []; }
+        try { if (wins.indexOf(window) === -1) wins.push(window); } catch (e) { /* ignore */ }
+        for (let i = 0; i < wins.length; i++) {
+            try {
+                const w = wins[i];
+                const api = w && w.__TAURITAVERN__ && w.__TAURITAVERN__.api && w.__TAURITAVERN__.api.chatSurface;
+                if (api && typeof api.isManagedOwnershipRequired === 'function') {
+                    const v = api.isManagedOwnershipRequired() === true;
+                    managedChatSurfaceCache = v;
+                    return v;
+                }
+            } catch (e) { /* 跨域或其他异常：忽略并继续 */ }
+        }
+        return false;
+    };
+
+    // 取得（必要时创建）位于 #chat 之外的挂载容器，避免成为 ChatSurface 的 foreign direct child
+    const getOrCreateManagedHost = ($) => {
+        let $host = $('#' + ACU_MANAGED_HOST_ID);
+        if ($host.length) return $host;
+        $host = $(`<div id="${ACU_MANAGED_HOST_ID}" class="acu-managed-host"></div>`);
+        $('body').append($host);
+        return $host;
+    };
+
+    // 把悬浮条贴在输入区上方（固定定位，与 #chat 布局解耦）
+    const updateManagedHostPosition = ($) => {
+        const $host = $('#' + ACU_MANAGED_HOST_ID);
+        if (!$host.length || !$host[0]) return;
+        let win = window;
+        try { win = $host[0].ownerDocument.defaultView || window; } catch (e) { /* ignore */ }
+        const vh = win.innerHeight || (win.document && win.document.documentElement && win.document.documentElement.clientHeight) || 0;
+        let $send = $('#send_form');
+        if (!$send.length) $send = $('#form_sheld');
+        let bottom = 84;
+        try {
+            if ($send.length && $send[0]) {
+                const r = $send[0].getBoundingClientRect();
+                if (r && r.top > 0) bottom = Math.max(8, Math.round(vh - r.top + 8));
+            } else {
+                const $chat = $('#chat');
+                if ($chat.length && $chat[0]) {
+                    const r = $chat[0].getBoundingClientRect();
+                    if (r) bottom = Math.max(8, Math.round(vh - r.bottom + 8));
+                }
+            }
+        } catch (e) { /* ignore */ }
+        $host.css('bottom', bottom + 'px');
     };
 
     const getIconForTableName = (name) => {
@@ -894,6 +953,9 @@
                 .acu-wrapper { --acu-highlight: #d35400; --acu-highlight-bg: rgba(211, 84, 0, 0.1); --acu-title-color: var(--acu-text-main); z-index: 20000; }
                 ${themeCss}
                 .acu-wrapper { position: relative; width: 100%; margin: 10px 0 10px 0; z-index: 20000; display: flex; flex-direction: column; contain: layout; }
+                /* TauriTavern 托管模式：#chat 之外的悬浮挂载容器（避免 foreign direct child） */
+                .acu-managed-host { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; width: min(920px, calc(100vw - 16px)); z-index: 20000; pointer-events: none; }
+                .acu-managed-host > .acu-wrapper { margin: 0; pointer-events: auto; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
@@ -3039,12 +3101,14 @@ ${allTableNames.map(tName => {
 
             const hiddenTables = getHiddenTables();
             const showDash = config.showDashboard !== false;
+            // 托管模式下把仪表盘强制为「导航悬浮窗(panel)」，避免注入 #chat 的 .mes_block
+            const dashPos = isManagedChatSurface() ? 'panel' : config.dashboardPosition;
             const activeTab = getActiveTabState();
             let currentTabName = activeTab;
 
             if (isEditingOrder) currentTabName = null;
 
-            if (currentTabName === TAB_DASHBOARD && config.dashboardPosition !== 'panel') currentTabName = null;
+            if (currentTabName === TAB_DASHBOARD && dashPos !== 'panel') currentTabName = null;
             if (currentTabName && currentTabName !== TAB_DASHBOARD && !tables[currentTabName]) currentTabName = null;
 
             let colorVal = HIGHLIGHT_COLORS[config.highlightColor];
@@ -3171,7 +3235,7 @@ ${allTableNames.map(tName => {
                     <div class="acu-nav-container ${isCollapsed ? 'collapsed' : ''} ${isEditingOrder ? 'editing-order' : ''} acu-collapse-${collapseStyle} acu-pill-${collapsePos}" id="acu-nav-bar">
                         ${orderControlsHtml}
                         <div class="acu-nav-tabs-area">
-                            ${(showDash && config.dashboardPosition === 'panel') ? `<button class="acu-nav-btn ${currentTabName === TAB_DASHBOARD ? 'active' : ''} ${dashChanged ? 'acu-dash-nav-changed' : ''}" data-table="${TAB_DASHBOARD}"><i class="fa-solid fa-tachometer-alt"></i><span>仪表盘</span></button>` : ''}
+                            ${(showDash && dashPos === 'panel') ? `<button class="acu-nav-btn ${currentTabName === TAB_DASHBOARD ? 'active' : ''} ${dashChanged ? 'acu-dash-nav-changed' : ''}" data-table="${TAB_DASHBOARD}"><i class="fa-solid fa-tachometer-alt"></i><span>仪表盘</span></button>` : ''}
             `;
             orderedNames.forEach(name => {
                 if (hiddenTables.includes(name)) return;
@@ -3189,7 +3253,7 @@ ${allTableNames.map(tName => {
                 </div>`;
             insertHtmlToPage(html);
 
-            if (showDash && config.dashboardPosition === 'embedded') {
+            if (showDash && dashPos === 'embedded') {
                  const dashHtml = renderDashboard(tables, true);
                  injectEmbeddedDashboard(dashHtml, `acu-theme-${config.theme}`, cssVars);
             } else {
@@ -3526,35 +3590,47 @@ ${allTableNames.map(tName => {
         const { $ } = getCore();
         if (!$) return false;
         const config = getConfig();
+        const managed = isManagedChatSurface();
         const $chat = $('#chat');
-        if (!$chat.length) return false;
+        // 非托管（原版 SillyTavern / 舊 TauriTavern）保持原本行為：#chat 不在就早退
+        if (!managed && !$chat.length) return false;
 
         const $wrapper = $('.acu-wrapper');
         if ($wrapper.length) {
-            if (config.frontendPosition === 'message') {
-                const $lastMes = $chat.find('.mes').last();
-                if ($lastMes.length) {
-                    const $block = $lastMes.find('.mes_block').length ? $lastMes.find('.mes_block') : $lastMes;
-                    if ($block.children().last()[0] !== $wrapper[0]) $block.append($wrapper);
+            if (managed) {
+                // 托管模式：主面板固定挂在 #chat 之外的宿主容器里
+                const $host = getOrCreateManagedHost($);
+                if ($wrapper.parent()[0] !== $host[0]) $host.append($wrapper);
+                updateManagedHostPosition($);
+            } else if (config.frontendPosition === 'message') {
+                if ($chat.length) {
+                    const $lastMes = $chat.find('.mes').last();
+                    if ($lastMes.length) {
+                        const $block = $lastMes.find('.mes_block').length ? $lastMes.find('.mes_block') : $lastMes;
+                        if ($block.children().last()[0] !== $wrapper[0]) $block.append($wrapper);
+                    }
                 }
             } else {
-                const lastChild = $chat.children().last()[0];
-                if (lastChild && lastChild !== $wrapper[0] && ($(lastChild).hasClass('mes') || $(lastChild).hasClass('message-body'))) {
-                    $chat.append($wrapper);
+                if ($chat.length) {
+                    const lastChild = $chat.children().last()[0];
+                    if (lastChild && lastChild !== $wrapper[0] && ($(lastChild).hasClass('mes') || $(lastChild).hasClass('message-body'))) {
+                        $chat.append($wrapper);
+                    }
                 }
             }
         }
 
+        const dashPos = managed ? 'panel' : config.dashboardPosition;
         const $aiBlock = getLatestAiMessageBlock($);
         if ($aiBlock.length) {
             const $dash = $('.acu-embedded-dashboard-container');
             const $opts = $('.acu-embedded-options-container');
-            if ($dash.length && $dash.parent()[0] !== $aiBlock[0]) {
+            if (!managed && $dash.length && $dash.parent()[0] !== $aiBlock[0]) {
                 if ($opts.length && $opts.parent()[0] === $aiBlock[0]) $opts.before($dash);
                 else $aiBlock.append($dash);
             }
             if ($opts.length && $opts.parent()[0] !== $aiBlock[0]) $aiBlock.append($opts);
-            if (!$('.acu-embedded-dashboard-container').length && lastEmbeddedDashPayload && config.showDashboard !== false && config.dashboardPosition === 'embedded') {
+            if (!managed && !$('.acu-embedded-dashboard-container').length && lastEmbeddedDashPayload && config.showDashboard !== false && dashPos === 'embedded') {
                 injectEmbeddedDashboard(lastEmbeddedDashPayload.htmlContent, lastEmbeddedDashPayload.themeClass, lastEmbeddedDashPayload.cssVars);
             }
             if (!$('.acu-embedded-options-container').length && lastEmbeddedOptPayload && config.showOptionPanel !== false) {
@@ -3562,7 +3638,7 @@ ${allTableNames.map(tName => {
             }
         }
 
-        const wantDash = config.showDashboard !== false && config.dashboardPosition === 'embedded';
+        const wantDash = !managed && config.showDashboard !== false && dashPos === 'embedded';
         const dashMissing = wantDash && $aiBlock.length && !$('.acu-embedded-dashboard-container').length;
         return !$('.acu-wrapper').length || dashMissing;
     };
@@ -3646,10 +3722,20 @@ ${allTableNames.map(tName => {
         const { $ } = getCore();
         const $chat = $('#chat');
         const config = getConfig();
+        const managed = isManagedChatSurface();
 
         $('.acu-wrapper').remove();
 
         const $newContent = $(html);
+
+        if (managed) {
+            // 托管模式：主面板挂到 #chat 之外的悬浮容器，绝不成为 #chat 的直接子节点；
+            // 也不监听 #chat（虚拟化重挂载会产生高频 mutation，导致无谓重绘）。
+            const $host = getOrCreateManagedHost($);
+            $host.append($newContent);
+            updateManagedHostPosition($);
+            return;
+        }
 
         if (config.frontendPosition === 'message') {
              const $lastMes = $chat.find('.mes').last();
@@ -5156,6 +5242,7 @@ ${allTableNames.map(tName => {
                 $('#send_textarea').off('keydown.acu_opt_hide');
                 $(`#${SCRIPT_ID}-styles`).remove();
                 $('.acu-wrapper, .acu-edit-overlay, .acu-cell-menu, .acu-quick-view-overlay, .acu-popup-overlay').remove();
+                $('#' + ACU_MANAGED_HOST_ID).remove();
             }
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
