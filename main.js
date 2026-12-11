@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.8';
+    const ACU_UI_VERSION = 'v23.9';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -286,7 +286,7 @@
     let managedScrollHandler = null;
     let managedScrollWindow = null;
     let managedClickHandler = null;
-    const managedScrollState = { hidden: false, scroller: null };
+    const managedScrollState = { hidden: false, scroller: null, lastDir: '', timer: null };
     const managedIsNearBottom = (el) => {
         if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return true;
         return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 16;
@@ -318,6 +318,19 @@
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if ($host.length && managedScrollState.hidden) $host.addClass('acu-autohide');
     };
+    // 捲動「停止」後才決定顯隱：避免在平滑捲動（例如腳本的「回到最新樓層」按鍵）進行中
+    // 改變 #chat 高度而讓捲動卡住/被 clamp。
+    const evaluateManagedAutohide = ($, el) => {
+        try {
+            if (!el || !el.isConnected) el = resolveChatScroller();
+            if (!el) return;
+            if (managedIsNearBottom(el)) {
+                if (managedScrollState.hidden) setManagedAutohide($, false);
+            } else if (managedScrollState.lastDir === 'up') {
+                if (!managedScrollState.hidden) setManagedAutohide($, true);
+            }
+        } catch (e) { /* ignore */ }
+    };
     const bindManagedHostScroll = ($) => {
         if (managedScrollBound) return;
         // #chat 可能位於上層視窗（插件若在 iframe 內），要用擁有 #chat 的 window 監聽捲動
@@ -327,26 +340,35 @@
             if (chatEl && chatEl.ownerDocument && chatEl.ownerDocument.defaultView) win = chatEl.ownerDocument.defaultView;
         } catch (e) { /* ignore */ }
         managedScrollWindow = win;
+        const isChatScroller = (el) => {
+            const chatEl = $('#chat')[0];
+            if (!chatEl || !el) return false;
+            return el === chatEl || (chatEl.contains && chatEl.contains(el));
+        };
         managedScrollHandler = (ev) => {
             try {
                 const chatEl = $('#chat')[0];
                 if (!chatEl) return;
                 let el = (ev && ev.target && ev.target.nodeType === 1) ? ev.target : null;
-                // 只回應「聊天區內」的捲動；忽略 textarea 等其它區域
-                if (!el || (el !== chatEl && !(chatEl.contains && chatEl.contains(el)))) {
-                    el = managedScrollState.scroller && managedScrollState.scroller.isConnected ? managedScrollState.scroller : resolveChatScroller();
+                // 忽略面板內部、輸入框等與聊天無關的捲動（避免打字/面板內滾動誤觸，也避免高頻掃描卡頓）
+                if (el && el.closest && el.closest('#' + ACU_MANAGED_HOST_ID)) return;
+                const ownerDoc = chatEl.ownerDocument || document;
+                const docLevel = !el || el.nodeType === 9 || el === ownerDoc || el === ownerDoc.body || el === ownerDoc.documentElement;
+                if (!docLevel && !isChatScroller(el)) return;
+                if (docLevel) {
+                    el = (managedScrollState.scroller && managedScrollState.scroller.isConnected) ? managedScrollState.scroller : resolveChatScroller();
                     managedScrollState.scroller = el;
                 }
                 if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return;
                 const prev = (typeof el.__acuLastScrollTop === 'number') ? el.__acuLastScrollTop : el.scrollTop;
                 const st = el.scrollTop;
                 el.__acuLastScrollTop = st;
-                const scrollingUp = st < prev - 2;
-                if (scrollingUp) {
-                    if (!managedScrollState.hidden) setManagedAutohide($, true);
-                } else if (managedIsNearBottom(el) && managedScrollState.hidden) {
-                    setManagedAutohide($, false);
-                }
+                if (st > prev + 1) managedScrollState.lastDir = 'down';
+                else if (st < prev - 1) managedScrollState.lastDir = 'up';
+                managedScrollState.scroller = el;
+                // 停止捲動 140ms 後再評估顯隱
+                if (managedScrollState.timer) { try { clearTimeout(managedScrollState.timer); } catch (e) { /* ignore */ } }
+                managedScrollState.timer = setTimeout(() => { evaluateManagedAutohide($, el); }, 140);
             } catch (e) { /* ignore */ }
         };
         try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
@@ -5333,6 +5355,7 @@ ${allTableNames.map(tName => {
                 }
                 managedScrollBound = false;
                 managedScrollState.hidden = false;
+                if (managedScrollState.timer) { try { clearTimeout(managedScrollState.timer); } catch (e) { /* ignore */ } managedScrollState.timer = null; }
             }
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
