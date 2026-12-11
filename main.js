@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.9';
+    const ACU_UI_VERSION = 'v23.10';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -324,10 +324,20 @@
         try {
             if (!el || !el.isConnected) el = resolveChatScroller();
             if (!el) return;
+            const $host = $('#' + ACU_MANAGED_HOST_ID);
             if (managedIsNearBottom(el)) {
-                if (managedScrollState.hidden) setManagedAutohide($, false);
-            } else if (managedScrollState.lastDir === 'up') {
-                if (!managedScrollState.hidden) setManagedAutohide($, true);
+                if (managedScrollState.hidden) {
+                    setManagedAutohide($, false);
+                    // 顯示後面版重新佔位、聊天區縮回，重新貼底，避免底部內容被裁掉而跳動
+                    try { el.scrollTop = el.scrollHeight; } catch (e) { /* ignore */ }
+                }
+            } else if (managedScrollState.lastDir === 'up' && !managedScrollState.hidden) {
+                // 只有「離底部超過面板高度」時才隱藏：隱藏會讓 #chat 長高、可捲範圍變小，
+                // 若太靠近底部就會被 clamp 而讓內容向下跳；超過面板高度再隱藏則不會 clamp，
+                // 內容維持在原本位置，不會跳動。
+                const hostH = ($host.length && $host.outerHeight) ? ($host.outerHeight() || 0) : 0;
+                const dist = (el.scrollHeight || 0) - el.scrollTop - (el.clientHeight || 0);
+                if (dist > hostH + 24) setManagedAutohide($, true);
             }
         } catch (e) { /* ignore */ }
     };
