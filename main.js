@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.20';
+    const ACU_UI_VERSION = 'v23.21';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -585,7 +585,7 @@
             dock.__ringRadius = 112;
             const m = 12;
             dock.__l1Zone = { x1: minX - m, x2: maxX + m, y1: minY - m, y2: maxY + m };
-            dock.__padL1 = { x1: minX - 6, y1: minY - 6, x2: maxX + 6, y2: maxY + 6 };
+            dock.__padL1 = { x1: minX - 10, y1: minY - 10, x2: maxX + 10, y2: maxY + 10 };
             updatePad();
         };
         applyBallPos(dock);
@@ -620,14 +620,14 @@
             subring.style.left = Math.round(leftVp - c.x) + 'px';
             subring.style.top = Math.round(topVp - c.y) + 'px';
             subring.style.transformOrigin = rightSide ? 'right center' : 'left center';
-            const m = 12;
+            const m = 18;
             dock.__subZone = {
                 x1: Math.min(gLeft, leftVp) - m, x2: Math.max(gRight, leftVp + bw) + m,
                 y1: Math.min(gy, topVp) - m, y2: Math.max(gy, topVp + bh) + m
             };
             dock.__padSub = {
-                x1: Math.min(leftVp, gLeft) - 6, y1: Math.min(topVp, gy - 16) - 6,
-                x2: Math.max(leftVp + bw, gRight) + 6, y2: Math.max(topVp + bh, gy + 16) + 6
+                x1: Math.min(leftVp, gLeft) - 10, y1: Math.min(topVp, gy - 16) - 10,
+                x2: Math.max(leftVp + bw, gRight) + 10, y2: Math.max(topVp + bh, gy + 16) + 10
             };
             updatePad();
         };
@@ -640,15 +640,43 @@
             dock.classList.add('is-open', 'sub-open'); dock.classList.remove('is-resting');
             layoutSubring();
         };
-        const scheduleSubClose = () => { clearTimeout(subCloseTimer); subCloseTimer = setTimeout(closeSub, 220); };
+        // 指標是否仍停留在「主點圓盤 / 第一層藥丸區 / 展開中的表格清單」內（含容差）。
+        // 收起計時器到點前再確認一次，避免指標只是抖動、或短暫滑過主點與子點的空隙就被誤判離開而收起。
+        const pointInKeep = function (p) {
+            if (!p) return false;
+            const c = dock.__acuCenter;
+            if (c) { const dx = p.x - c.x, dy = p.y - c.y; const rr = DOT_R + 34; if (dx * dx + dy * dy <= rr * rr) return true; }
+            const z = dock.__l1Zone;
+            if (z && p.x >= z.x1 - 10 && p.x <= z.x2 + 10 && p.y >= z.y1 - 10 && p.y <= z.y2 + 10) return true;
+            const s = dock.__subZone;
+            if (dock.classList.contains('sub-open') && s && p.x >= s.x1 - 10 && p.x <= s.x2 + 10 && p.y >= s.y1 - 10 && p.y <= s.y2 + 10) return true;
+            return false;
+        };
+        const pointInSubKeep = function (p) {
+            if (!p) return false;
+            const s = dock.__subZone;
+            if (!s) return false;
+            return (p.x >= s.x1 - 8 && p.x <= s.x2 + 8 && p.y >= s.y1 - 8 && p.y <= s.y2 + 8);
+        };
+        const scheduleSubClose = () => {
+            clearTimeout(subCloseTimer);
+            subCloseTimer = setTimeout(function () {
+                if (dock.classList.contains('sub-open') && pointInSubKeep(dock.__lastPointer)) { scheduleSubClose(); return; }
+                closeSub();
+            }, 320);
+        };
         const closeLater = () => {
             clearTimeout(closeTimer);
             if (dock.__pinned) return;
-            closeTimer = setTimeout(function () { dock.classList.remove('is-open'); closeSub(); }, 300);
+            closeTimer = setTimeout(function () {
+                if (pointInKeep(dock.__lastPointer)) { closeLater(); return; }
+                dock.classList.remove('is-open'); closeSub();
+            }, 450);
         };
         // hover 安全區：指針只要還在「主點 + 子點之間」的圓形範圍內，就保持展開，
         // 避免從主點移到子點、橫越中間空隙時子點先縮回。
         const onDocMove = function (ev) {
+            dock.__lastPointer = { x: ev.clientX, y: ev.clientY };
             if (!dock.classList.contains('is-open') || dock.__pinned) return;
             const c = dock.__acuCenter; if (!c) return;
             const z1 = dock.__l1Zone;
