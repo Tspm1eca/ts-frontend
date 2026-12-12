@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.29';
+    const ACU_UI_VERSION = 'v23.30';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -39,6 +39,8 @@
     let cellHistoryCache = null;
     let cellHistoryDirty = false;
     let observer = null;
+    let chatObservedEl = null;
+    let presenceTimer = null;
     let stopped = false;
     let waitTimer = null;
     let loadListener = null;
@@ -4430,6 +4432,42 @@ ${allTableNames.map(tName => {
         }, delay);
     };
 
+    // 確保 #chat 的 DOM 變更能被觀察（初次載入時 #chat 可能還沒生成，故獨立、可重試）
+    const ensureChatObserver = () => {
+        if (!observer) observer = new MutationObserver(function () { scheduleChatAnchorSync(); });
+        let chatEl = null;
+        try {
+            const { $ } = getCore();
+            chatEl = ($ && $('#chat')[0]) || document.getElementById('chat') || null;
+            if (!chatEl) {
+                const p = window.parent;
+                if (p && p !== window) { try { chatEl = p.document.getElementById('chat'); } catch (e) { chatEl = null; } }
+            }
+        } catch (e) { chatEl = null; }
+        if (chatEl && chatEl !== chatObservedEl) {
+            try { observer.disconnect(); } catch (e) { /* ignore */ }
+            try { observer.observe(chatEl, { childList: true, subtree: true }); chatObservedEl = chatEl; }
+            catch (e) { chatObservedEl = null; }
+        }
+    };
+
+    // 巡檢：修正「載入時 #chat / MVU 尚未就緒」導致面板（含內嵌儀表盤）偶發不出現
+    const reconcilePresence = () => {
+        if (stopped || renderLock > 0) return;
+        ensureChatObserver();
+        const { $ } = getCore();
+        if (!$) return;
+        const $w = $('.acu-wrapper');
+        const wrapperEl = $w[0];
+        if (!wrapperEl || !wrapperEl.isConnected) {
+            console.info('[ACU UI] 巡檢：面板缺失，自動重建');
+            scheduleChatAnchorSync({ rebuild: true, delay: 0 });
+            return;
+        }
+        if (isManagedChatSurface()) return; // 托管 / 球模式：位置與顯示由滾動、拖曳邏輯維護
+        if (placeChatAnchors()) scheduleChatAnchorSync({ delay: 0 });
+    };
+
     const releaseTurnBaseline = () => {
         clearTimeout(unfreezeTimer);
         unfreezeTimer = setTimeout(() => {
@@ -4512,14 +4550,7 @@ ${allTableNames.map(tName => {
             if ($chat.length) { $chat.append($newContent); } else { $('body').append($newContent); }
         }
 
-        if (observer) observer.disconnect();
-        observer = new MutationObserver(() => {
-            scheduleChatAnchorSync();
-        });
-
-        if ($chat.length) {
-            observer.observe($chat[0], { childList: true, subtree: true });
-        }
+        ensureChatObserver();
     };
 
     const renderTableContent = (tableData, tableName) => {
@@ -6025,6 +6056,8 @@ ${allTableNames.map(tName => {
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
         }
+        if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+        chatObservedEl = null;
         isInitialized = false;
     };
 
@@ -6059,6 +6092,9 @@ ${allTableNames.map(tName => {
                  }
                  bindSillyTavernLifecycle();
                  isInitialized = true;
+                 ensureChatObserver();
+                 clearInterval(presenceTimer);
+                 presenceTimer = setInterval(reconcilePresence, 1500);
              } else {
                  waitTimer = setTimeout(loop, 1000);
              }
@@ -6069,6 +6105,10 @@ ${allTableNames.map(tName => {
     if ($) $(document).ready(init);
     else {
         loadListener = () => init();
-        window.addEventListener('load', loadListener);
+        if (document.readyState === 'loading') {
+            window.addEventListener('load', loadListener);
+        } else {
+            init();
+        }
     }
 })();
