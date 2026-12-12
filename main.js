@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.26';
+    const ACU_UI_VERSION = 'v23.27';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -465,7 +465,7 @@
 
     /* ===== 悬浮圆点（ball mode）：可拖曳主圆点 + hover 环绕子圆点 ===== */
     const STORAGE_KEY_BALL_POS = 'acu_ui_ball_pos_v1';
-    const BALL_SIZE = 54;
+    const BALL_SIZE = 44;
     let ballGlobalBound = false;
     let ballMoveHandler = null;
     let ballMoveDoc = null;
@@ -1527,7 +1527,7 @@
                     position: fixed; inset: 0; left: 0; top: 0; right: 0; bottom: 0;
                     width: auto; height: auto; max-width: none; max-height: none;
                     margin: 0; padding: 0; border: 0; background: transparent;
-                    box-shadow: none; pointer-events: none; z-index: 10010;
+                    box-shadow: none; pointer-events: none; z-index: 800;
                 }
                 .acu-managed-host.acu-ball-host::before,
                 .acu-managed-host.acu-ball-host::after { display: none !important; content: none !important; }
@@ -1545,16 +1545,18 @@
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-hoverpad { pointer-events: auto; }
                 .acu-managed-host.acu-ball-host .acu-ball-dock:hover .acu-ball-hoverpad { pointer-events: auto; }
                 .acu-managed-host.acu-ball-host .acu-ball-main {
-                    position: absolute; left: 0; top: 0; width: 54px; height: 54px; padding: 0; margin: 0;
+                    position: absolute; left: 0; top: 0; width: 44px; height: 44px; padding: 0; margin: 0;
                     transform: translate(-50%, -50%); display: grid; place-items: center;
                     border-radius: 50%; border: 2px solid rgba(255,255,255,0.92);
                     background: var(--acu-btn-active-bg, #d35400); color: var(--acu-btn-active-text, #fff);
                     cursor: grab; pointer-events: auto; touch-action: none; user-select: none;
-                    box-shadow: 0 6px 18px rgba(0,0,0,0.28), 0 0 0 4px var(--acu-highlight-bg, rgba(211,84,0,0.18));
-                    font-size: 20px; transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.3s ease;
+                    box-shadow: 0 5px 14px rgba(0,0,0,0.26), 0 0 0 3px var(--acu-highlight-bg, rgba(211,84,0,0.18));
+                    font-size: 18px; transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.3s ease;
                     z-index: 3;
                 }
-                .acu-managed-host.acu-ball-host .acu-ball-main i { pointer-events: none; }
+                .acu-managed-host.acu-ball-host .acu-ball-main i,
+                .acu-managed-host.acu-ball-host .acu-ball-main svg { pointer-events: none; display: block; }
+                .acu-managed-host.acu-ball-host .acu-ball-main svg { width: 22px; height: 22px; }
                 .acu-managed-host.acu-ball-host .acu-ball-main:hover { transform: translate(-50%, -50%) scale(1.06); }
                 .acu-managed-host.acu-ball-host .acu-ball-main:active,
                 .acu-managed-host.acu-ball-host .acu-ball-main.is-dragging { cursor: grabbing; transform: translate(-50%, -50%) scale(0.96); }
@@ -3976,7 +3978,7 @@ ${allTableNames.map(tName => {
                     </div>
                     <div class="acu-ball-dock" id="acu-ball-dock" data-side="right">
                         <div class="acu-ball-hoverpad" id="acu-ball-hoverpad"></div>
-                        <button class="acu-ball-main" id="acu-ball-main" type="button" title="全能卡片更新（拖曳移动，移入展开）"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
+                        <button class="acu-ball-main" id="acu-ball-main" type="button" title="全能卡片更新（拖曳移动，移入展开）"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><rect x="9.8" y="4.4" width="2.8" height="14.6" rx="1.2" transform="rotate(45 11.2 11.7)"></rect><path d="M18.6 2l.9 2.25 2.25.9-2.25.9-.9 2.25-.9-2.25L15.3 5.55l2.25-.9z"></path><path d="M5 2.4l.62 1.55 1.55.62-1.55.62L5 6.74l-.62-1.55L2.83 4.57l1.55-.62z"></path><circle cx="7.3" cy="9.5" r="1.0"></circle><circle cx="4.2" cy="12" r="0.75"></circle><circle cx="19.3" cy="8.6" r="0.75"></circle></svg></button>
                         <div class="acu-ball-ring" id="acu-ball-ring">${subdots}</div>
                         ${subringHtml}
                     </div>
