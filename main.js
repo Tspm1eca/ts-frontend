@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.28';
+    const ACU_UI_VERSION = 'v23.29';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -3978,7 +3978,7 @@ ${allTableNames.map(tName => {
                     </div>
                     <div class="acu-ball-dock" id="acu-ball-dock" data-side="right">
                         <div class="acu-ball-hoverpad" id="acu-ball-hoverpad"></div>
-                        <button class="acu-ball-main" id="acu-ball-main" type="button" title="全能卡片更新（拖曳移动，移入展开）"></button>
+                        <button class="acu-ball-main" id="acu-ball-main" type="button"></button>
                         <div class="acu-ball-ring" id="acu-ball-ring">${subdots}</div>
                         ${subringHtml}
                     </div>
