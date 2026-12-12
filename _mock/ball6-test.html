@@ -98,7 +98,7 @@ html,body{margin:0;height:100%;background:#0d0d0d;color:#eee;font-family:sans-se
                 }
                 .acu-managed-host.acu-ball-host .acu-data-display {
                     position: fixed; left: auto; right: auto; bottom: auto; top: auto;
-                    width: min(760px, 92vw); height: auto; max-height: 88vh; margin: 0;
+                    width: min(1400px, 96vw); height: auto; max-height: 92vh; margin: 0;
                     z-index: 10015; pointer-events: auto;
                     border-radius: 14px; overflow: hidden;
                 }
@@ -195,8 +195,8 @@ const getCore=()=>({ $:window.jQuery, getDB:()=>({}) });
         const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
         // 內容/表格面板：與原始版本一致，置中顯示成接近全螢幕的大視窗，
         // 不再貼在主圓點旁邊當一個窄小的側窗。
-        const pw = Math.min(760, vw - 32);
-        const ph = Math.min(Math.round(vh * 0.88), vh - 48);
+        const pw = Math.min(1400, Math.round(vw * 0.96));
+        const ph = Math.min(Math.round(vh * 0.92), vh - 48);
         const left = Math.round((vw - pw) / 2);
         const top = Math.round((vh - ph) / 2);
         panel.style.width = pw + 'px';
