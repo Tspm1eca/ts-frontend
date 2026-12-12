@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.14';
+    const ACU_UI_VERSION = 'v23.15';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -251,32 +251,24 @@
     // 取得（必要时创建）位于 #chat 之外的挂载容器，避免成为 ChatSurface 的 foreign direct child
     const getOrCreateManagedHost = ($) => {
         let $host = $('#' + ACU_MANAGED_HOST_ID);
-        if ($host.length) return $host;
-        $host = $(`<div id="${ACU_MANAGED_HOST_ID}" class="acu-managed-host"></div>`);
+        if ($host.length) {
+            if (!$host.hasClass('acu-ball-host')) $host.addClass('acu-ball-host');
+            return $host;
+        }
+        $host = $(`<div id="${ACU_MANAGED_HOST_ID}" class="acu-managed-host acu-ball-host"></div>`);
         $('body').append($host);
         return $host;
     };
 
-    // 把面板以一般文件流停靠在輸入框上方（插在 #send_form 之前），不做 fixed 覆蓋。
-    // 参考 Choice：面板佔用輸入區上方空間，聊天內容只在相對位置捲動，不會被蓋住。
-    // insertBefore 前先判斷 nextSibling，避免 resync 高頻觸發時反覆搬移 DOM、丟失捲動位置。
+    // 悬浮圆点模式：host 固定满屏、pointer-events:none，完全脱离聊天排版流
+    // （不会改变 #chat 高度 → 聊天内容永不跳动）。真正的圆点/面板由内部 fixed 元素呈现。
     const updateManagedHostPosition = ($) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length || !$host[0]) return;
         try {
-            const $sendForm = $('#send_form');
-            if ($sendForm.length && $sendForm[0] && $sendForm[0].parentNode) {
-                if ($host[0].nextElementSibling !== $sendForm[0]) {
-                    $sendForm[0].parentNode.insertBefore($host[0], $sendForm[0]);
-                }
-                return;
-            }
-            const $formSheld = $('#form_sheld');
-            if ($formSheld.length) {
-                if ($host.parent()[0] !== $formSheld[0]) $formSheld.append($host);
-                return;
-            }
-            if (!$host.parent().length) $('body').append($host);
+            const el = $host[0];
+            const body = (el.ownerDocument && el.ownerDocument.body) || $('body')[0];
+            if (body && el.parentNode !== body) body.appendChild(el);
         } catch (e) { /* ignore */ }
     };
 
@@ -469,6 +461,161 @@
                 $host.toggleClass('acu-pinned');
             });
         } catch (e) { /* ignore */ }
+    };
+
+    /* ===== 悬浮圆点（ball mode）：可拖曳主圆点 + hover 环绕子圆点 ===== */
+    const STORAGE_KEY_BALL_POS = 'acu_ui_ball_pos_v1';
+    const BALL_SIZE = 54;
+    let ballGlobalBound = false;
+    const getBallPos = () => {
+        try { const p = JSON.parse(localStorage.getItem(STORAGE_KEY_BALL_POS)); if (p && isFinite(p.xr) && isFinite(p.yr)) return p; } catch (e) { /* ignore */ }
+        return { xr: 0.97, yr: 0.5 };
+    };
+    const saveBallPos = (xr, yr) => { try { localStorage.setItem(STORAGE_KEY_BALL_POS, JSON.stringify({ xr: xr, yr: yr })); } catch (e) { /* ignore */ } };
+    const applyBallPos = (dock) => {
+        if (!dock) return null;
+        const doc = dock.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
+        const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
+        const s = BALL_SIZE; const m = 10;
+        const pos = getBallPos();
+        let x = pos.xr * Math.max(1, vw - s) + s / 2;
+        let y = pos.yr * Math.max(1, vh - s) + s / 2;
+        x = Math.min(Math.max(x, s / 2 + m), vw - s / 2 - m);
+        y = Math.min(Math.max(y, s / 2 + m), vh - s / 2 - m);
+        dock.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
+        dock.__acuCenter = { x: x, y: y };
+        return dock.__acuCenter;
+    };
+    const positionBallPanel = ($) => {
+        if (!$) return;
+        const dock = $('.acu-ball-dock')[0];
+        const panel = $('#acu-data-area')[0];
+        if (!dock || !panel || !panel.classList.contains('visible')) return;
+        const doc = panel.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const c = dock.__acuCenter || applyBallPos(dock);
+        const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
+        const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
+        const pw = Math.min(430, vw - 24);
+        const ph = Math.min(Math.round(vh * 0.72), vh - 24);
+        const gap = 42;
+        let left = (c.x < vw / 2) ? (c.x + gap) : (c.x - pw - gap);
+        left = Math.min(Math.max(left, 12), vw - pw - 12);
+        let top = Math.round(c.y - ph / 2);
+        top = Math.min(Math.max(top, 12), vh - ph - 12);
+        panel.style.width = pw + 'px';
+        panel.style.height = ph + 'px';
+        panel.style.maxHeight = (vh - 24) + 'px';
+        panel.style.left = left + 'px';
+        panel.style.top = top + 'px';
+    };
+    const initBallDock = () => {
+        const { $ } = getCore();
+        if (!$) return;
+        const dock = $('.acu-ball-dock')[0];
+        const main = $('.acu-ball-main')[0];
+        const ring = $('.acu-ball-ring')[0];
+        if (!dock || !main || !ring) return;
+        const doc = dock.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const subs = Array.prototype.slice.call(ring.querySelectorAll('.acu-subdot'));
+        const n = subs.length;
+        const DOT_R = 18;
+        const layoutRing = function () {
+            const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
+            const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
+            const c = dock.__acuCenter || applyBallPos(dock) || { x: vw - 30, y: vh / 2 };
+            const rightSide = c.x >= vw / 2;
+            const start = rightSide ? 90 : -90;   // 朝萤幕内侧的半圆
+            const radius = Math.max(58, Math.ceil((n * (DOT_R * 2 + 10)) / Math.PI));
+            subs.forEach(function (el, i) {
+                const t = n <= 1 ? 0.5 : i / (n - 1);
+                const ang = (start + 180 * t) * Math.PI / 180;
+                let ax = c.x + radius * Math.cos(ang);
+                let ay = c.y + radius * Math.sin(ang);
+                ax = Math.min(Math.max(ax, DOT_R + 6), vw - DOT_R - 6);
+                ay = Math.min(Math.max(ay, DOT_R + 6), vh - DOT_R - 6);
+                el.style.setProperty('--dx', Math.round(ax - c.x) + 'px');
+                el.style.setProperty('--dy', Math.round(ay - c.y) + 'px');
+                el.style.setProperty('--i', String(i));
+            });
+        };
+        applyBallPos(dock);
+        dock.__relayout = layoutRing;
+        layoutRing();
+        dock.__pinned = false;
+        let closeTimer = 0;
+        const openRing = () => { clearTimeout(closeTimer); dock.classList.add('is-open'); dock.classList.remove('is-resting'); };
+        const closeLater = () => { clearTimeout(closeTimer); if (dock.__pinned) return; closeTimer = setTimeout(function () { dock.classList.remove('is-open'); }, 260); };
+        main.addEventListener('pointerenter', openRing);
+        main.addEventListener('pointerleave', closeLater);
+        subs.forEach(function (el) { el.addEventListener('pointerenter', openRing); el.addEventListener('pointerleave', closeLater); });
+        let drag = null;
+        const onMove = function (ev) {
+            if (!drag || ev.pointerId !== drag.id) return;
+            const dx = ev.clientX - drag.sx; const dy = ev.clientY - drag.sy;
+            if (!drag.moved && Math.sqrt(dx * dx + dy * dy) < 5) return;
+            drag.moved = true; main.classList.add('is-dragging'); dock.classList.remove('is-open');
+            const vw = win.innerWidth || 0; const vh = win.innerHeight || 0; const s = BALL_SIZE; const m = 10;
+            let cx = Math.min(Math.max(drag.cx + dx, s / 2 + m), vw - s / 2 - m);
+            let cy = Math.min(Math.max(drag.cy + dy, s / 2 + m), vh - s / 2 - m);
+            dock.style.transform = 'translate3d(' + Math.round(cx) + 'px,' + Math.round(cy) + 'px,0)';
+            dock.__acuCenter = { x: cx, y: cy };
+            if ($('#acu-data-area').hasClass('visible')) positionBallPanel($);
+        };
+        const onUp = function (ev) {
+            if (!drag || ev.pointerId !== drag.id) return;
+            const moved = drag.moved; drag = null; main.classList.remove('is-dragging');
+            try { main.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+            main.removeEventListener('pointermove', onMove);
+            main.removeEventListener('pointerup', onUp);
+            main.removeEventListener('pointercancel', onUp);
+            if (!moved) {
+                dock.__pinned = !dock.__pinned;
+                if (dock.__pinned) { clearTimeout(closeTimer); dock.classList.add('is-open'); }
+                else { dock.classList.remove('is-open'); }
+                return;
+            }
+            const vw = win.innerWidth || 0; const vh = win.innerHeight || 0; const s = BALL_SIZE;
+            const c = dock.__acuCenter || applyBallPos(dock);
+            saveBallPos((c.x - s / 2) / Math.max(1, vw - s), (c.y - s / 2) / Math.max(1, vh - s));
+            if ($('#acu-data-area').hasClass('visible')) positionBallPanel($);
+        };
+        main.addEventListener('pointerdown', function (ev) {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+            const c = dock.__acuCenter || applyBallPos(dock);
+            drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, cx: c.x, cy: c.y, moved: false };
+            try { main.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+            main.addEventListener('pointermove', onMove);
+            main.addEventListener('pointerup', onUp);
+            main.addEventListener('pointercancel', onUp);
+        });
+        main.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        const panelEl = $('#acu-data-area')[0];
+        if (panelEl && win.MutationObserver) {
+            try {
+                const mo = new win.MutationObserver(function () { if (panelEl.classList.contains('visible')) positionBallPanel($); });
+                mo.observe(panelEl, { attributes: true, attributeFilter: ['class'] });
+                dock.__acuPanelMo = mo;
+            } catch (e) { /* ignore */ }
+        }
+        if (panelEl && panelEl.classList.contains('visible')) positionBallPanel($);
+        if (!ballGlobalBound) {
+            ballGlobalBound = true;
+            doc.addEventListener('pointerdown', function (ev) {
+                const d = $('#acu-ball-dock')[0];
+                if (!d) return;
+                if (d.contains(ev.target)) return;
+                if (ev.target && ev.target.closest && ev.target.closest('.acu-wrapper')) return;
+                d.__pinned = false; d.classList.remove('is-open');
+            }, true);
+            win.addEventListener('resize', function () {
+                const d = $('#acu-ball-dock')[0];
+                if (d) { applyBallPos(d); if (typeof d.__relayout === 'function') d.__relayout(); const c = getCore(); if (c && c.$ && c.$('#acu-data-area').hasClass('visible')) positionBallPanel(c.$); }
+            });
+        }
     };
 
     const getIconForTableName = (name) => {
@@ -1194,6 +1341,68 @@
                 }
                 .acu-managed-host .acu-data-display { max-height: 42vh; overflow-y: auto; }
                 .acu-managed-host.acu-autohide { display: block; }
+                /* ===== 悬浮圆点模式（托管 / ball mode）：可拖曳主圆点 + hover 环绕子圆点 ===== */
+                .acu-managed-host.acu-ball-host {
+                    position: fixed; inset: 0; left: 0; top: 0; right: 0; bottom: 0;
+                    width: auto; height: auto; max-width: none; max-height: none;
+                    margin: 0; padding: 0; border: 0; background: transparent;
+                    box-shadow: none; pointer-events: none; z-index: 10010;
+                }
+                .acu-managed-host.acu-ball-host::before,
+                .acu-managed-host.acu-ball-host::after { display: none !important; content: none !important; }
+                .acu-managed-host.acu-ball-host > .acu-wrapper {
+                    position: static; left: auto; right: auto; bottom: auto; top: auto;
+                    width: auto; height: auto; margin: 0; padding: 0;
+                    opacity: 1; visibility: visible; transform: none;
+                    pointer-events: none; display: block; contain: none; z-index: auto;
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-dock { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 10020; pointer-events: none; }
+                .acu-managed-host.acu-ball-host .acu-ball-main {
+                    position: absolute; left: 0; top: 0; width: 54px; height: 54px; padding: 0; margin: 0;
+                    transform: translate(-50%, -50%); display: grid; place-items: center;
+                    border-radius: 50%; border: 2px solid rgba(255,255,255,0.92);
+                    background: var(--acu-btn-active-bg, #d35400); color: var(--acu-btn-active-text, #fff);
+                    cursor: grab; pointer-events: auto; touch-action: none; user-select: none;
+                    box-shadow: 0 6px 18px rgba(0,0,0,0.28), 0 0 0 4px var(--acu-highlight-bg, rgba(211,84,0,0.18));
+                    font-size: 20px; transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.3s ease;
+                    z-index: 3;
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-main i { pointer-events: none; }
+                .acu-managed-host.acu-ball-host .acu-ball-main:hover { transform: translate(-50%, -50%) scale(1.06); }
+                .acu-managed-host.acu-ball-host .acu-ball-main:active,
+                .acu-managed-host.acu-ball-host .acu-ball-main.is-dragging { cursor: grabbing; transform: translate(-50%, -50%) scale(0.96); }
+                .acu-managed-host.acu-ball-host .acu-ball-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot {
+                    position: absolute; left: 0; top: 0; width: 36px; height: 36px;
+                    min-width: 0; max-width: none; padding: 0; margin: 0;
+                    display: grid; place-items: center; border-radius: 50%;
+                    background: var(--acu-btn-bg, #fff); border: 1px solid var(--acu-border, #ccc);
+                    color: var(--acu-text-main, #333); font-size: 14px; line-height: 1; font-weight: 600;
+                    cursor: pointer; pointer-events: none; opacity: 0;
+                    transform: translate(-50%, -50%) scale(0.2);
+                    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+                    transition: transform 0.34s cubic-bezier(0.34,1.56,0.64,1), opacity 0.2s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+                    transition-delay: calc(var(--i, 0) * 22ms);
+                    z-index: 2;
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot i { pointer-events: none; }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subdot-action { border-color: var(--acu-highlight, #d35400); color: var(--acu-highlight, #d35400); }
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot {
+                    opacity: 1; pointer-events: auto;
+                    transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px))) scale(1);
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot:hover {
+                    background: var(--acu-highlight, #d35400); color: #fff; border-color: var(--acu-highlight, #d35400);
+                    box-shadow: 0 6px 16px rgba(0,0,0,0.28);
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.active {
+                    background: var(--acu-btn-active-bg, #d35400); color: var(--acu-btn-active-text, #fff);
+                }
+                .acu-managed-host.acu-ball-host .acu-data-display {
+                    position: fixed; left: auto; right: auto; bottom: auto; top: auto;
+                    width: min(430px, 92vw); height: auto; max-height: 72vh; margin: 0;
+                    z-index: 10015; pointer-events: auto;
+                }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
@@ -3464,7 +3673,39 @@ ${allTableNames.map(tName => {
             if (showDash) ensureDashConfig(tables);
             const dashChanged = !!(showDash && dashboardHasChanges(tables));
 
-            let html = `
+            const ballMode = isManagedChatSurface();
+            let html;
+            if (ballMode) {
+                let subdots = '';
+                if (showDash && dashPos === 'panel') {
+                    subdots += `<button class="acu-nav-btn acu-subdot${currentTabName === TAB_DASHBOARD ? ' active' : ''}" data-table="${TAB_DASHBOARD}" title="仪表盘"><i class="fa-solid fa-tachometer-alt"></i></button>`;
+                }
+                orderedNames.forEach(name => {
+                    if (hiddenTables.includes(name)) return;
+                    const iconClass = getIconForTableName(name);
+                    const active = currentTabName === name ? ' active' : '';
+                    subdots += `<button class="acu-nav-btn acu-subdot${active}" data-table="${escapeHtml(name)}" title="${escapeHtml(name)}"><i class="fa-solid ${iconClass}"></i></button>`;
+                });
+                finalActionOrder.forEach(k => {
+                    if (k === 'acu-btn-toggle') return;
+                    const raw = actionBtns[k];
+                    if (!raw) return;
+                    subdots += String(raw)
+                        .replace('class="acu-action-btn', 'class="acu-action-btn acu-subdot acu-subdot-action')
+                        .replace(/<span>[\s\S]*?<\/span>/g, '');
+                });
+                html = `
+                <div class="acu-wrapper acu-theme-${config.theme} acu-ball-mode" style="${cssVars}">
+                    <div class="acu-data-display acu-layout-${config.layout} ${showPanel ? 'visible' : ''} ${isAlreadyVisible ? 'acu-no-anim' : ''}" id="acu-data-area" style="${styleHeight}">
+                        ${contentHtml}
+                    </div>
+                    <div class="acu-ball-dock" id="acu-ball-dock" data-side="right">
+                        <button class="acu-ball-main" id="acu-ball-main" type="button" title="全能卡片更新（拖曳移动，移入展开）"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
+                        <div class="acu-ball-ring" id="acu-ball-ring">${subdots}</div>
+                    </div>
+                </div>`;
+            } else {
+                html = `
                 <div class="acu-wrapper acu-theme-${config.theme}" style="${cssVars}">
                     <div class="acu-data-display acu-layout-${config.layout} ${showPanel ? 'visible' : ''} ${isAlreadyVisible ? 'acu-no-anim' : ''}" id="acu-data-area" style="${styleHeight}">
                         ${contentHtml}
@@ -3474,20 +3715,20 @@ ${allTableNames.map(tName => {
                         <div class="acu-nav-tabs-area">
                             ${(showDash && dashPos === 'panel') ? `<button class="acu-nav-btn ${currentTabName === TAB_DASHBOARD ? 'active' : ''} ${dashChanged ? 'acu-dash-nav-changed' : ''}" data-table="${TAB_DASHBOARD}"><i class="fa-solid fa-tachometer-alt"></i><span>仪表盘</span></button>` : ''}
             `;
-            orderedNames.forEach(name => {
-                if (hiddenTables.includes(name)) return;
-                let iconClass = getIconForTableName(name);
-
-                const isActive = currentTabName === name ? 'active' : '';
-                html += `<button class="acu-nav-btn ${isActive}" data-table="${name}"><i class="fa-solid ${iconClass}"></i><span>${name}</span></button>`;
-              });
-            html += `   </div>
+                orderedNames.forEach(name => {
+                    if (hiddenTables.includes(name)) return;
+                    let iconClass = getIconForTableName(name);
+                    const isActive = currentTabName === name ? 'active' : '';
+                    html += `<button class="acu-nav-btn ${isActive}" data-table="${name}"><i class="fa-solid ${iconClass}"></i><span>${name}</span></button>`;
+                });
+                html += `   </div>
                         <div class="acu-nav-separator"></div>
                         <div class="acu-nav-actions-area">
                             ${navActionsHtml}
                         </div>
                     </div>
                 </div>`;
+            }
             insertHtmlToPage(html);
 
             if (showDash && dashPos === 'embedded') {
@@ -3504,6 +3745,7 @@ ${allTableNames.map(tName => {
             }
 
             bindEvents(tables);
+            if (ballMode) initBallDock();
             if (globalScrollTop > 0) {
                 $('.acu-panel-content').scrollTop(globalScrollTop);
             }
