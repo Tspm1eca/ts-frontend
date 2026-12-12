@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.19';
+    const ACU_UI_VERSION = 'v23.20';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -3388,11 +3388,18 @@ ${allTableNames.map(tName => {
         const adoc = (anchor && anchor.ownerDocument) || document;
         const awin = adoc.defaultView || window;
         try { adoc.querySelectorAll('.acu-manual-confirm-pop').forEach(n => { if (n !== pop[0]) n.remove(); }); } catch (e) { /* ignore */ }
-        let popHost = (anchor && anchor.parentNode) ? anchor.parentNode : null;
+        // 氣泡必須掛在「有實際尺寸、且能接收點擊」的定位容器上。
+        // 球模式(ball mode)下觸發按鈕位於 .acu-ball-ring（0×0 且 pointer-events:none），
+        // 若照舊掛在 anchor.parentNode 會導致：定位基準塌成主圓點原點→氣泡跑到主圓點上；且繼承 pointer-events:none→按鈕點不到。
+        // 因此偵測到在球模式時，改掛到全螢幕的 .acu-managed-host(fixed inset:0)，並顯式開啟氣泡自身的 pointer-events。
+        let ballHost = null;
+        try { ballHost = (anchor && anchor.closest) ? anchor.closest('.acu-managed-host') : null; } catch (e) { ballHost = null; }
+        let popHost = ballHost || ((anchor && anchor.parentNode) ? anchor.parentNode : null);
         if (!popHost) {
             try { popHost = adoc.querySelector('.acu-nav-actions-area') || null; } catch (e) { popHost = null; }
         }
         if (!popHost) popHost = adoc.body || document.body;
+        if (ballHost) { try { pop[0].style.pointerEvents = 'auto'; } catch (e) { /* ignore */ } }
         try {
             const cs = awin.getComputedStyle(popHost);
             if (cs && cs.position === 'static') popHost.style.position = 'relative';
