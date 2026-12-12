@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.22';
+    const ACU_UI_VERSION = 'v23.23';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -1542,6 +1542,7 @@
                     z-index: 1; pointer-events: none; background: transparent; border-radius: 16px;
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-hoverpad { pointer-events: auto; }
+                .acu-managed-host.acu-ball-host .acu-ball-dock:hover .acu-ball-hoverpad { pointer-events: auto; }
                 .acu-managed-host.acu-ball-host .acu-ball-main {
                     position: absolute; left: 0; top: 0; width: 54px; height: 54px; padding: 0; margin: 0;
                     transform: translate(-50%, -50%); display: grid; place-items: center;
@@ -1576,6 +1577,11 @@
                 .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot span { overflow: hidden; text-overflow: ellipsis; }
                 .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subdot-action { border-color: var(--acu-highlight, #d35400); color: var(--acu-highlight, #d35400); }
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot {
+                    opacity: 1; pointer-events: auto; transform: translate(0, -50%) scale(1);
+                }
+                /* 純 CSS backstop：只要指標實體停在主點或任一子點上（含承接層空隙），
+                   就靠原生 :hover 顯示子點；即使 JS 收起計時器誤刪了 is-open 也不會消失。 */
+                .acu-managed-host.acu-ball-host .acu-ball-dock:hover .acu-ball-ring .acu-subdot {
                     opacity: 1; pointer-events: auto; transform: translate(0, -50%) scale(1);
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot:hover {
