@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>.acu-mconf-primary{background:var(--acu-highlight,#d35400);color:#fff}</style></head>
+<body>
+<div class="acu-managed-host" id="host" style="position:fixed;inset:0">
+  <div class="acu-wrapper" id="wrap" style="--acu-highlight:#b14cff; --acu-highlight-bg:rgba(177,76,255,.1); --acu-accent:#b14cff;">
+    <button id="inside" style="background:var(--acu-highlight)">in</button>
+  </div>
+</div>
+<div id="pop" class="acu-manual-confirm-pop"><button id="pbtn" class="acu-mconf-btn acu-mconf-primary">ok</button></div>
+<script>
+var wrap=document.getElementById('wrap'), pop=document.getElementById('pop');
+var ws=getComputedStyle(wrap);
+['--acu-highlight','--acu-highlight-bg','--acu-accent'].forEach(function(v){var val=ws.getPropertyValue(v); if(val&&val.trim()) pop.style.setProperty(v,val.trim());});
+var pb=getComputedStyle(document.getElementById('pbtn')).backgroundColor;
+var ins=getComputedStyle(document.getElementById('inside')).backgroundColor;
+var pre=document.createElement('pre');pre.id='out';
+pre.textContent='RESULT '+JSON.stringify({copied:pop.style.getPropertyValue('--acu-highlight'),popBtnBg:pb,insideBg:ins});
+document.body.appendChild(pre);
+</script></body></html>

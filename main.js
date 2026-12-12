@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.25';
+    const ACU_UI_VERSION = 'v23.26';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -3447,6 +3447,20 @@ ${allTableNames.map(tName => {
         }
         if (!popHost) popHost = adoc.body || document.body;
         if (ballHost) { try { pop[0].style.pointerEvents = 'auto'; } catch (e) { /* ignore */ } }
+        // 氣泡在球模式被掛到 .acu-managed-host（.acu-wrapper 之外），而主題強調色
+        // （--acu-highlight / --acu-accent / --acu-title-color）是寫在 .acu-wrapper 的行內樣式上，
+        // 氣泡繼承不到就會退回橘色預設值。這裡把 .acu-wrapper 的實際色票複製到氣泡上，
+        // 讓「再次確認」氣泡的按鈕/邊框顏色與圓點 UI 保持一致。
+        try {
+            const wrapEl = adoc.querySelector('.acu-wrapper');
+            if (wrapEl && pop[0] && pop[0].style) {
+                const ws = awin.getComputedStyle(wrapEl);
+                ['--acu-highlight', '--acu-highlight-bg', '--acu-accent', '--acu-title-color'].forEach((v) => {
+                    const val = ws.getPropertyValue(v);
+                    if (val && val.trim()) pop[0].style.setProperty(v, val.trim());
+                });
+            }
+        } catch (e) { /* ignore */ }
         try {
             const cs = awin.getComputedStyle(popHost);
             if (cs && cs.position === 'static') popHost.style.position = 'relative';
