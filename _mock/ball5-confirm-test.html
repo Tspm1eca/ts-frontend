@@ -1,0 +1,82 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#0d0d0d;color:#eee;font-family:sans-serif;}
+.acu-managed-host.acu-ball-host{position:fixed;inset:0;pointer-events:none;z-index:10010;}
+.acu-ball-dock{position:fixed;left:0;top:0;width:0;height:0;z-index:10020;pointer-events:none;}
+.acu-ball-ring{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;}
+.acu-ball-main{position:absolute;width:54px;height:54px;border-radius:50%;background:#7c4dff;border:2px solid #fff;transform:translate(-50%,-50%);pointer-events:auto;}
+.acu-subdot{position:absolute;height:32px;padding:0 14px;border-radius:999px;display:flex;align-items:center;gap:7px;background:#2a2a3a;border:1px solid #555;color:#ddd;pointer-events:auto;transform:translate(0,-50%);font-size:13px;white-space:nowrap;}
+.acu-manual-confirm-pop{position:absolute;z-index:2147483000;width:300px;box-sizing:border-box;background:#1e1e2e;border:1px solid #444;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:11px 13px 9px;font-size:12.5px;line-height:1.65;color:#eee;}
+.acu-manual-confirm-pop .acu-mconf-arrow{position:absolute;width:10px;height:10px;background:#1e1e2e;border-left:1px solid #444;border-top:1px solid #444;}
+.acu-manual-confirm-pop .acu-mconf-title{font-weight:700;margin-bottom:5px;}
+.acu-mconf-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:9px;}
+.acu-mconf-btn{padding:4px 12px;border-radius:7px;border:1px solid #444;background:#2a2a3a;color:#eee;cursor:pointer;font-size:12px;}
+.acu-mconf-primary{background:#d35400;border-color:#d35400;color:#fff;font-weight:700;}
+</style></head><body>
+<div class="acu-managed-host acu-ball-host" id="host">
+  <div class="acu-wrapper"><div class="acu-ball-dock" id="dock"><button class="acu-ball-main" id="ball"></button><div class="acu-ball-ring" id="ring">
+    <button class="acu-subdot acu-manual-btn" id="pill" data-manual-id="mb1"><span>狀態填表</span></button>
+  </div></div></div>
+</div>
+<pre id="out" style="position:fixed;left:8px;top:8px;font-size:11px;white-space:pre;color:#0f0;z-index:99999;max-width:96vw"></pre>
+<script>
+function reposition(pop, popHost, anchor){
+  const awin = (anchor && anchor.ownerDocument && anchor.ownerDocument.defaultView) || window;
+  let pw = pop.offsetWidth || 300;
+  let pr = popHost && popHost.getBoundingClientRect ? popHost.getBoundingClientRect() : null;
+  let br = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+  if(!br){ return 'no-br'; }
+  if(!pr){ return 'no-pr'; }
+  const parentW = popHost.clientWidth || pw;
+  const maxW = Math.max(180, parentW - 8);
+  if(pw > maxW){ pop.style.width = maxW+'px'; pop.style.maxWidth = maxW+'px'; pw = maxW; }
+  const ph = pop.offsetHeight || 0;
+  const bLeft = br.left - pr.left, bTop = br.top - pr.top;
+  const bW = br.width || anchor.offsetWidth || 0, bH = br.height || anchor.offsetHeight || 0;
+  let left = bLeft + bW/2 - pw/2; left = Math.max(4, Math.min(left, parentW - pw - 4));
+  let top = bTop - ph - 9; let below = false;
+  if(pr.top + top < 4){ top = bTop + bH + 9; below = true; }
+  pop.style.left = left+'px'; pop.style.top = top+'px'; pop.style.bottom='auto'; pop.style.right='auto';
+  const arrow = pop.querySelector('.acu-mconf-arrow');
+  const ax = Math.max(6, Math.min(bLeft + bW/2 - left - 5, pw - 16));
+  if(below){ arrow.style.left=ax+'px'; arrow.style.top='-6px'; arrow.style.bottom='auto'; arrow.style.transform='rotate(45deg)'; }
+  else { arrow.style.left=ax+'px'; arrow.style.bottom='-6px'; arrow.style.top='auto'; arrow.style.transform='rotate(225deg)'; }
+  return 'ok';
+}
+function makePop(){
+  const d=document.createElement('div'); d.className='acu-manual-confirm-pop';
+  d.innerHTML='<div class="acu-mconf-arrow"></div><div class="acu-mconf-title">再次确定</div><div>确定要执行「狀態填表」吗？</div><div class="acu-mconf-btns"><button class="acu-mconf-btn">取消</button><button class="acu-mconf-btn acu-mconf-primary" id="ok">确定执行</button></div>';
+  return d;
+}
+(function(){
+  const out=[]; const log=k=>out.push(k);
+  const host=document.querySelector('#host'), dock=document.querySelector('#dock'), ring=document.querySelector('#ring'), ball=document.querySelector('#ball'), pill=document.querySelector('#pill');
+  const vw=innerWidth, vh=innerHeight;
+  const c={x:Math.round(vw*0.8), y:Math.round(vh*0.6)};
+  ball.style.left=c.x+'px'; ball.style.top=c.y+'px';
+  // 藥丸在主點左側、垂直置中（模擬右側球：子點在左）
+  const w=120, h=32;
+  pill.style.left=(c.x-42-w)+'px'; pill.style.top=(c.y)+'px';
+  // --- 舊行為：掛到 ring ---
+  const oldPop=makePop(); ring.appendChild(oldPop);
+  reposition(oldPop, ring, pill);
+  const op=oldPop.getBoundingClientRect();
+  const oldOk=document.getElementById('ok'); const or=oldOk.getBoundingClientRect();
+  const elOld=document.elementFromPoint((or.left+or.right)/2,(or.top+or.bottom)/2);
+  log('OLD(ring) popRect=('+Math.round(op.left)+','+Math.round(op.top)+') '+Math.round(op.width)+'x'+Math.round(op.height)+'  pillCenter=('+Math.round((pill.getBoundingClientRect().left+pill.getBoundingClientRect().right)/2)+','+Math.round((pill.getBoundingClientRect().top+pill.getBoundingClientRect().bottom)/2)+')');
+  log('OLD okAtPoint='+(elOld?(elOld.id||elOld.className||elOld.tagName):'null')+'  clickable='+!!(elOld&&(elOld.id==='ok'||(elOld.closest&&elOld.closest('.acu-manual-confirm-pop')))));
+  oldPop.remove();
+  // --- 新行為：掛到 host + pointer-events:auto ---
+  const pop=makePop(); pop.style.pointerEvents='auto'; host.appendChild(pop);
+  reposition(pop, host, pill);
+  const np=pop.getBoundingClientRect();
+  const ok=document.getElementById('ok'); const kr=ok.getBoundingClientRect();
+  const elNew=document.elementFromPoint((kr.left+kr.right)/2,(kr.top+kr.bottom)/2);
+  const prRect=pill.getBoundingClientRect();
+  const pillCx=(prRect.left+prRect.right)/2;
+  log('NEW(host) popRect=('+Math.round(np.left)+','+Math.round(np.top)+') '+Math.round(np.width)+'x'+Math.round(np.height)+'  popCenterX='+Math.round((np.left+np.right)/2)+' pillCenterX='+Math.round(pillCx));
+  log('NEW abovePill='+((np.top+np.height)<=prRect.top+1)+'  horizCentered('+Math.abs((np.left+np.right)/2-pillCx)+'px)');
+  log('NEW okAtPoint='+(elNew?(elNew.id||elNew.className||elNew.tagName):'null')+'  clickable='+!!(elNew&&(elNew.id==='ok'||(elNew.closest&&elNew.closest('.acu-manual-confirm-pop')))));
+  document.getElementById('out').textContent=out.join('\\n');
+  document.title='DONE';
+})();
+</script></body></html>

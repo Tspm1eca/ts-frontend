@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.23';
+    const ACU_UI_VERSION = 'v23.24';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -500,18 +500,19 @@
         const c = dock.__acuCenter || applyBallPos(dock);
         const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
         const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
-        const pw = Math.min(430, vw - 24);
-        const ph = Math.min(Math.round(vh * 0.72), vh - 24);
-        const gap = 42;
-        let left = (c.x < vw / 2) ? (c.x + gap) : (c.x - pw - gap);
-        left = Math.min(Math.max(left, 12), vw - pw - 12);
-        let top = Math.round(c.y - ph / 2);
-        top = Math.min(Math.max(top, 12), vh - ph - 12);
+        // 內容/表格面板：與原始版本一致，置中顯示成接近全螢幕的大視窗，
+        // 不再貼在主圓點旁邊當一個窄小的側窗。
+        const pw = Math.min(760, vw - 32);
+        const ph = Math.min(Math.round(vh * 0.88), vh - 48);
+        const left = Math.round((vw - pw) / 2);
+        const top = Math.round((vh - ph) / 2);
         panel.style.width = pw + 'px';
         panel.style.height = ph + 'px';
         panel.style.maxHeight = (vh - 24) + 'px';
         panel.style.left = left + 'px';
         panel.style.top = top + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
     };
     const initBallDock = () => {
         const { $ } = getCore();
@@ -1634,8 +1635,9 @@
                 }
                 .acu-managed-host.acu-ball-host .acu-data-display {
                     position: fixed; left: auto; right: auto; bottom: auto; top: auto;
-                    width: min(430px, 92vw); height: auto; max-height: 72vh; margin: 0;
+                    width: min(760px, 92vw); height: auto; max-height: 88vh; margin: 0;
                     z-index: 10015; pointer-events: auto;
+                    border-radius: 14px; overflow: hidden;
                 }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
