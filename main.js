@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.12';
+    const ACU_UI_VERSION = 'v23.13';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -291,35 +291,49 @@
         if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return true;
         return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 16;
     };
-    // 找出 #chat 內真正在捲動的元素（虛擬化可能把捲動放在子層，或文件層）
+    // 找出 #chat 內真正在捲動的元素。
+    // 關鍵：#chat 本身有 overflow-y:scroll，標準情況它就是捲動容器；
+    // 只有當 #chat 自身「不」捲動（虛擬化把捲動放進子層）時，才往子層找溢出最多的元素。
+    // 舊版無條件挑「溢出量最大」的子節點，可能挑到非捲動容器，
+    // 導致貼底偵測 (scrollHeight - scrollTop - clientHeight) 量錯，
+    // 在其實已經貼底時誤判為「可隱藏」，一隱藏就讓聊天內容向下跳。
+    // 改為一律優先用 #chat。
     const resolveChatScroller = () => {
         const chatEl = $('#chat')[0];
         if (!chatEl) return null;
-        let best = chatEl;
-        let bestDiff = (chatEl.scrollHeight || 0) - (chatEl.clientHeight || 0);
+        const chatDiff = (chatEl.scrollHeight || 0) - (chatEl.clientHeight || 0);
+        if (chatDiff > 4) return chatEl;
+        let best = null;
+        let bestDiff = 24;
         try {
             const nodes = chatEl.querySelectorAll('*');
             for (let i = 0; i < nodes.length; i++) {
                 const n = nodes[i];
                 const d = (n.scrollHeight || 0) - (n.clientHeight || 0);
-                if (d > bestDiff + 8 && d > 24) { best = n; bestDiff = d; }
+                if (d > bestDiff) { best = n; bestDiff = d; }
             }
         } catch (e) { /* ignore */ }
-        return best;
+        return best || chatEl;
     };
+    // 交易式（transactional）顯隱：先套用目標狀態，量測「畫面上方第一條可見訊息」是否位移；
+    // 能補償就把 scrollTop 補回去（讓該訊息固定在原畫面位置），
+    // 若補不回來（例如貼底時瀏覽器把 scrollTop clamp 掉），就「還原」不隱藏。
+    // 這樣保證：除非能讓閱讀錨點維持不動，否則絕不改變版面高度 →
+    // 使用者永遠不會看到聊天內容因為面板顯隱而向下跳動。
     const setManagedAutohide = ($, hide) => {
         const $host = $('#' + ACU_MANAGED_HOST_ID);
-        if (!$host.length) return;
+        if (!$host.length) return false;
         hide = !!hide;
-        if (hide === managedScrollState.hidden) return;
-        // 顯隱會改變版面高度（display:none 會收回佔位）。為了「不留下空白、又不讓內容跳動」，
-        // 在切換前後用一個可見訊息的錨點量測位移，並把 scrollTop 補回去，使該訊息固定在原畫面位置。
-        let scroller = null;
+        if (hide === managedScrollState.hidden) return true;
+        const scroller = (managedScrollState.scroller && managedScrollState.scroller.isConnected)
+            ? managedScrollState.scroller : resolveChatScroller();
+        const apply = (h) => {
+            try { if (h) $host.addClass('acu-autohide'); else $host.removeClass('acu-autohide'); } catch (e) { /* ignore */ }
+        };
+        // 量測錨點：畫面上方第一條可見訊息，記下它的螢幕座標
         let anchor = null;
         let anchorTop = 0;
         try {
-            scroller = (managedScrollState.scroller && managedScrollState.scroller.isConnected)
-                ? managedScrollState.scroller : resolveChatScroller();
             if (scroller) {
                 const sr = scroller.getBoundingClientRect();
                 let list = scroller.querySelectorAll('.mes');
@@ -330,38 +344,58 @@
                 }
             }
         } catch (e) { /* ignore */ }
-        managedScrollState.hidden = hide;
-        try { $host.toggleClass('acu-autohide', hide); } catch (e) { /* ignore */ }
-        if (anchor && scroller) {
+        const prevScrollTop = scroller ? scroller.scrollTop : 0;
+        apply(hide);
+        let ok = true;
+        if (scroller && anchor) {
             try {
-                const delta = anchor.getBoundingClientRect().top - anchorTop;
-                if (delta) {
-                    managedScrollState.ignoreScrollUntil = Date.now() + 300;
-                    scroller.scrollTop += delta;
+                let delta = anchor.getBoundingClientRect().top - anchorTop;
+                if (Math.abs(delta) > 0.5) {
+                    scroller.scrollTop += delta; // 可能被瀏覽器 clamp
+                    delta = anchor.getBoundingClientRect().top - anchorTop;
                 }
+                if (Math.abs(delta) > 2) ok = false;
             } catch (e) { /* ignore */ }
         }
+        if (!ok && hide) {
+            // 這一下隱藏必然造成內容跳動：還原成顯示，維持原狀（絕不讓使用者看到跳動）
+            apply(false);
+            try { if (scroller) scroller.scrollTop = prevScrollTop; } catch (e) { /* ignore */ }
+            managedScrollState.hidden = false;
+            return false;
+        }
+        managedScrollState.hidden = hide;
+        // 剛剛對 scrollTop 的補償不應再觸發顯隱判斷
+        if (scroller) { managedScrollState.ignoreScrollUntil = Date.now() + 320; }
+        return true;
     };
     const refreshManagedHostVisibility = ($) => {
-        // 只保證容器存在；顯隱由捲動方向（上下）決定，見 bindManagedHostScroll
+        // 顯隱由捲動方向（上下）決定，見 bindManagedHostScroll；這裡只把 class 與真實狀態對齊，
+        // 避免其他流程重建 DOM 後 class 遺失或殘留。
         const $host = $('#' + ACU_MANAGED_HOST_ID);
-        if ($host.length && managedScrollState.hidden) $host.addClass('acu-autohide');
+        if (!$host.length) return;
+        try {
+            if (managedScrollState.hidden) $host.addClass('acu-autohide');
+            else $host.removeClass('acu-autohide');
+        } catch (e) { /* ignore */ }
     };
     // 捲動「停止」後才決定顯隱：避免在平滑捲動（例如腳本的「回到最新樓層」按鍵）進行中
     // 改變 #chat 高度而讓捲動卡住/被 clamp。
-    const evaluateManagedAutohide = ($, el) => {
+    const evaluateManagedAutohide = ($) => {
         try {
-            if (!el || !el.isConnected) el = resolveChatScroller();
+            const el = (managedScrollState.scroller && managedScrollState.scroller.isConnected)
+                ? managedScrollState.scroller : resolveChatScroller();
             if (!el) return;
             const $host = $('#' + ACU_MANAGED_HOST_ID);
             if (managedIsNearBottom(el)) {
                 if (managedScrollState.hidden) setManagedAutohide($, false);
             } else if (managedScrollState.lastDir === 'up' && !managedScrollState.hidden) {
-                // 離底部超過面板高度才隱藏：太靠近底部時隱藏會把可捲範圍縮小，
-                // 配合錨點補償雖可，但仍以避開邊界最穩，也避免貼底時反覆顯隱。
+                // 離底部要超過面板高度再加安全邊距才隱藏；貼底時隱藏會把可捲範圍縮小造成跳動。
+                // （真正的「跳不跳」由 setManagedAutohide 的交易式量測把關，這裡只是避免不必要的嘗試。）
                 const hostH = ($host.length && $host.outerHeight) ? ($host.outerHeight() || 0) : 0;
+                const extra = Math.max(24, Math.round(hostH * 0.5));
                 const dist = (el.scrollHeight || 0) - el.scrollTop - (el.clientHeight || 0);
-                if (dist > hostH + 24) setManagedAutohide($, true);
+                if (dist > hostH + extra) setManagedAutohide($, true);
             }
         } catch (e) { /* ignore */ }
     };
@@ -383,28 +417,26 @@
             try {
                 const chatEl = $('#chat')[0];
                 if (!chatEl) return;
-                let el = (ev && ev.target && ev.target.nodeType === 1) ? ev.target : null;
+                const tgt = (ev && ev.target && ev.target.nodeType === 1) ? ev.target : null;
                 // 忽略面板內部、輸入框等與聊天無關的捲動（避免打字/面板內滾動誤觸，也避免高頻掃描卡頓）
-                if (el && el.closest && el.closest('#' + ACU_MANAGED_HOST_ID)) return;
+                if (tgt && tgt.closest && tgt.closest('#' + ACU_MANAGED_HOST_ID)) return;
                 const ownerDoc = chatEl.ownerDocument || document;
-                const docLevel = !el || el.nodeType === 9 || el === ownerDoc || el === ownerDoc.body || el === ownerDoc.documentElement;
-                if (!docLevel && !isChatScroller(el)) return;
-                if (docLevel) {
-                    el = (managedScrollState.scroller && managedScrollState.scroller.isConnected) ? managedScrollState.scroller : resolveChatScroller();
-                    managedScrollState.scroller = el;
-                }
+                const docLevel = !tgt || tgt.nodeType === 9 || tgt === ownerDoc || tgt === ownerDoc.body || tgt === ownerDoc.documentElement;
+                if (!docLevel && !isChatScroller(tgt)) return;
+                // 一律以「真正的捲動容器」為準（#chat 優先），避免方向/貼底判斷量錯元素而誤判可隱藏
+                const el = resolveChatScroller();
                 if (!el || typeof el.scrollHeight !== 'number' || (el.clientHeight || 0) <= 0) return;
+                managedScrollState.scroller = el;
                 const prev = (typeof el.__acuLastScrollTop === 'number') ? el.__acuLastScrollTop : el.scrollTop;
                 const st = el.scrollTop;
                 el.__acuLastScrollTop = st;
                 if (st > prev + 1) managedScrollState.lastDir = 'down';
                 else if (st < prev - 1) managedScrollState.lastDir = 'up';
-                managedScrollState.scroller = el;
                 // 程式造成的捲動（隱藏/顯示面板時補償 scrollTop）不再觸發顯隱判斷，避免來回跳動
                 if (managedScrollState.ignoreScrollUntil && Date.now() < managedScrollState.ignoreScrollUntil) return;
                 // 停止捲動 140ms 後再評估顯隱
                 if (managedScrollState.timer) { try { clearTimeout(managedScrollState.timer); } catch (e) { /* ignore */ } }
-                managedScrollState.timer = setTimeout(() => { evaluateManagedAutohide($, el); }, 140);
+                managedScrollState.timer = setTimeout(() => { evaluateManagedAutohide($); }, 140);
             } catch (e) { /* ignore */ }
         };
         try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
