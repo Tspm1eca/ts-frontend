@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.13';
+    const ACU_UI_VERSION = 'v23.14';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -374,10 +374,8 @@
         // 避免其他流程重建 DOM 後 class 遺失或殘留。
         const $host = $('#' + ACU_MANAGED_HOST_ID);
         if (!$host.length) return;
-        try {
-            if (managedScrollState.hidden) $host.addClass('acu-autohide');
-            else $host.removeClass('acu-autohide');
-        } catch (e) { /* ignore */ }
+        // Option 1：不再自動隱藏面板（高度恆定，避免聊天內容跳動）。清掉可能殘留的隱藏 class。
+        try { $host.removeClass('acu-autohide'); } catch (e) { /* ignore */ }
     };
     // 捲動「停止」後才決定顯隱：避免在平滑捲動（例如腳本的「回到最新樓層」按鍵）進行中
     // 改變 #chat 高度而讓捲動卡住/被 clamp。
@@ -442,6 +440,35 @@
         try { win.addEventListener('scroll', managedScrollHandler, true); } catch (e) { /* ignore */ }
         try { win.addEventListener('resize', managedScrollHandler); } catch (e) { /* ignore */ }
         managedScrollBound = true;
+    };
+
+    // Option 1：面板改為「固定細高度 + hover 上浮展開」，不再自動隱藏。
+    // 細條本身可點擊切換「釘住」(acu-pinned) 讓面板保持展開；點擊面板外部則收起。
+    let managedPinBound = false;
+    const bindManagedHostPin = ($) => {
+        const $host = $('#' + ACU_MANAGED_HOST_ID);
+        if (!$host.length || !$host[0]) return;
+        if (!managedPinBound) {
+            managedPinBound = true;
+            try {
+                const hostEl = $host[0];
+                const doc = hostEl.ownerDocument || document;
+                doc.addEventListener('pointerdown', (ev) => {
+                    const host = doc.getElementById(ACU_MANAGED_HOST_ID);
+                    if (!host) return;
+                    if (ev.target && host.contains(ev.target)) return;
+                    try { host.classList.remove('acu-pinned'); } catch (e) { /* ignore */ }
+                }, true);
+            } catch (e) { /* ignore */ }
+        }
+        // 只有點到細條本身（事件 target 就是 host 元素，即 ::before/::after 區域）才切換釘住；
+        // 點面板內部的按鈕不影響釘住狀態。
+        try {
+            $host.off('click.acupin').on('click.acupin', (ev) => {
+                if (ev.target !== $host[0]) return;
+                $host.toggleClass('acu-pinned');
+            });
+        } catch (e) { /* ignore */ }
     };
 
     const getIconForTableName = (name) => {
@@ -1116,12 +1143,57 @@
                 ${themeCss}
                 .acu-wrapper { position: relative; width: 100%; margin: 10px 0 10px 0; z-index: 20000; display: flex; flex-direction: column; contain: layout; }
                 /* TauriTavern 托管模式：#chat 之外的停靠容器（避免 foreign direct child）。
-                   参考 Choice 的做法：面板不再 fixed 覆蓋聊天，而是以一般文件流插在 #send_form
-                   之前（輸入框上方），隨輸入區一起佔位，永遠不會蓋住聊天底部的內容。 */
-                .acu-managed-host { position: relative; width: 100%; max-width: 100%; margin: 4px 0 2px 0; z-index: 5; display: block; box-sizing: border-box; }
-                .acu-managed-host > .acu-wrapper { margin: 0; width: 100%; z-index: auto; }
+                   Option 1：在文件流中「固定只佔一條細高度」（恆為 34px，永不隨面板內容改變），
+                   因此 #chat 高度恆定 —— 面板顯示/收起/展開都不會讓聊天內容跳動。
+                   完整面板以絕對定位浮層向上展開（hover / focus / 點擊釘住時），不佔用流高度、
+                   也不擠壓聊天排版；收起時只留一條可見細條。 */
+                .acu-managed-host {
+                    position: relative;
+                    width: 100%; max-width: 100%;
+                    height: 34px;              /* 固定細高度：永不改變 → 聊天高度不變 */
+                    margin: 4px 0 2px 0;
+                    z-index: 20000;
+                    display: block;
+                    box-sizing: border-box;
+                }
+                .acu-managed-host::before {
+                    content: "";
+                    position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+                    border-radius: 10px;
+                    background: var(--acu-bg-nav, rgba(30,30,40,0.85));
+                    border: 1px solid var(--acu-border, rgba(255,255,255,0.15));
+                    box-shadow: 0 2px 8px var(--acu-shadow, rgba(0,0,0,0.25));
+                    backdrop-filter: blur(6px);
+                    z-index: 0;
+                }
+                .acu-managed-host::after {
+                    content: "☰ 酒館面板（移入展開）";
+                    position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+                    display: flex; align-items: center; justify-content: center;
+                    font-size: 12px; letter-spacing: 0.5px;
+                    color: var(--acu-text-sub, rgba(255,255,255,0.7));
+                    pointer-events: none;
+                    z-index: 1;
+                }
+                /* 完整面板：絕對定位於 host 底部、向上長高，不佔用流高度 */
+                .acu-managed-host > .acu-wrapper {
+                    position: absolute;
+                    left: 0; right: 0; bottom: 0;
+                    width: 100%;
+                    margin: 0;
+                    z-index: 6;
+                    opacity: 0; visibility: hidden; transform: translateY(6px);
+                    transition: opacity 0.14s ease, transform 0.14s ease;
+                    pointer-events: none;
+                }
+                .acu-managed-host:hover > .acu-wrapper,
+                .acu-managed-host:focus-within > .acu-wrapper,
+                .acu-managed-host.acu-pinned > .acu-wrapper {
+                    opacity: 1; visibility: visible; transform: none;
+                    pointer-events: auto;
+                }
                 .acu-managed-host .acu-data-display { max-height: 42vh; overflow-y: auto; }
-                .acu-managed-host.acu-autohide { display: none; }
+                .acu-managed-host.acu-autohide { display: block; }
                 .acu-nav-container { display: flex; gap: 0; padding: 6px; background: var(--acu-bg-nav); border: 1px solid var(--acu-border); border-radius: 14px; box-shadow: 0 4px 15px var(--acu-shadow); position: relative; z-index: 20001; backdrop-filter: blur(5px); flex-direction: column; }
                 .acu-nav-tabs-area { display: grid; grid-template-columns: var(--acu-nav-cols, repeat(auto-fill, minmax(110px, 1fr))); gap: 6px; width: 100%; }
                 .acu-nav-separator { width: 100%; height: 1px; border-top: 1px dashed var(--acu-border); margin: 6px 0 6px 0; opacity: 0.6; }
@@ -3763,12 +3835,13 @@ ${allTableNames.map(tName => {
         const $wrapper = $('.acu-wrapper');
         if ($wrapper.length) {
             if (managed) {
-                // 托管模式：主面板固定挂在 #chat 之外的宿主容器里；只在貼近底部時顯示
+                // 托管模式：主面板固定挂在 #chat 之外的宿主容器里；host 只佔一條固定細高度，
+                // 完整面板以 hover/聚焦/釘住時向上浮出（不改變流高度 → 聊天內容不跳動）
                 const $host = getOrCreateManagedHost($);
                 if ($wrapper.parent()[0] !== $host[0]) $host.append($wrapper);
                 updateManagedHostPosition($);
-                bindManagedHostScroll($);
                 refreshManagedHostVisibility($);
+                bindManagedHostPin($);
             } else if (config.frontendPosition === 'message') {
                 if ($chat.length) {
                     const $lastMes = $chat.find('.mes').last();
@@ -3896,13 +3969,13 @@ ${allTableNames.map(tName => {
         const $newContent = $(html);
 
         if (managed) {
-            // 托管模式：主面板挂到 #chat 之外的悬浮容器，绝不成为 #chat 的直接子节点；
-            // 用轻量 scroll 监听（非 MutationObserver）在贴近底部时显示、离开底部时隐藏。
+            // 托管模式：主面板挂到 #chat 之外的宿主容器，绝非 #chat 的直接子节点；
+            // host 固定细高度 + hover/钉住时向上浮层展开，流高度恒定，聊天内容不跳动。
             const $host = getOrCreateManagedHost($);
             $host.append($newContent);
             updateManagedHostPosition($);
-            bindManagedHostScroll($);
             refreshManagedHostVisibility($);
+            bindManagedHostPin($);
             return;
         }
 
