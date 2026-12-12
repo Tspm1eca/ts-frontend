@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.15';
+    const ACU_UI_VERSION = 'v23.16';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -467,6 +467,8 @@
     const STORAGE_KEY_BALL_POS = 'acu_ui_ball_pos_v1';
     const BALL_SIZE = 54;
     let ballGlobalBound = false;
+    let ballMoveHandler = null;
+    let ballMoveDoc = null;
     const getBallPos = () => {
         try { const p = JSON.parse(localStorage.getItem(STORAGE_KEY_BALL_POS)); if (p && isFinite(p.xr) && isFinite(p.yr)) return p; } catch (e) { /* ignore */ }
         return { xr: 0.97, yr: 0.5 };
@@ -529,7 +531,8 @@
             const c = dock.__acuCenter || applyBallPos(dock) || { x: vw - 30, y: vh / 2 };
             const rightSide = c.x >= vw / 2;
             const start = rightSide ? 90 : -90;   // 朝萤幕内侧的半圆
-            const radius = Math.max(58, Math.ceil((n * (DOT_R * 2 + 10)) / Math.PI));
+            const radius = Math.min(112, Math.max(46, Math.ceil((n * (DOT_R * 2 + 4)) / Math.PI)));
+            dock.__ringRadius = radius;
             subs.forEach(function (el, i) {
                 const t = n <= 1 ? 0.5 : i / (n - 1);
                 const ang = (start + 180 * t) * Math.PI / 180;
@@ -548,7 +551,20 @@
         dock.__pinned = false;
         let closeTimer = 0;
         const openRing = () => { clearTimeout(closeTimer); dock.classList.add('is-open'); dock.classList.remove('is-resting'); };
-        const closeLater = () => { clearTimeout(closeTimer); if (dock.__pinned) return; closeTimer = setTimeout(function () { dock.classList.remove('is-open'); }, 260); };
+        const closeLater = () => { clearTimeout(closeTimer); if (dock.__pinned) return; closeTimer = setTimeout(function () { dock.classList.remove('is-open'); }, 300); };
+        // hover 安全區：指針只要還在「主點 + 子點之間」的圓形範圍內，就保持展開，
+        // 避免從主點移到子點、橫越中間空隙時子點先縮回。
+        const onDocMove = function (ev) {
+            if (!dock.classList.contains('is-open') || dock.__pinned) return;
+            const c = dock.__acuCenter; if (!c) return;
+            const keepR = (dock.__ringRadius || 110) + DOT_R + 16;
+            const dx = ev.clientX - c.x, dy = ev.clientY - c.y;
+            if (dx * dx + dy * dy <= keepR * keepR) { clearTimeout(closeTimer); }
+            else { closeLater(); }
+        };
+        if (ballMoveHandler && ballMoveDoc) { try { ballMoveDoc.removeEventListener('pointermove', ballMoveHandler, true); } catch (e) { /* ignore */ } }
+        ballMoveHandler = onDocMove; ballMoveDoc = doc;
+        try { doc.addEventListener('pointermove', onDocMove, true); } catch (e) { /* ignore */ }
         main.addEventListener('pointerenter', openRing);
         main.addEventListener('pointerleave', closeLater);
         subs.forEach(function (el) { el.addEventListener('pointerenter', openRing); el.addEventListener('pointerleave', closeLater); });
@@ -5739,6 +5755,9 @@ ${allTableNames.map(tName => {
                 managedScrollBound = false;
                 managedScrollState.hidden = false;
                 if (managedScrollState.timer) { try { clearTimeout(managedScrollState.timer); } catch (e) { /* ignore */ } managedScrollState.timer = null; }
+                if (ballMoveHandler && ballMoveDoc) { try { ballMoveDoc.removeEventListener('pointermove', ballMoveHandler, true); } catch (e) { /* ignore */ } }
+                ballMoveHandler = null;
+                ballMoveDoc = null;
             }
         } catch (e) {
             console.warn('[ACU UI] destroy cleanup failed:', e);
