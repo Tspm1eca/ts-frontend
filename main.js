@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.21';
+    const ACU_UI_VERSION = 'v23.22';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -661,7 +661,11 @@
         const scheduleSubClose = () => {
             clearTimeout(subCloseTimer);
             subCloseTimer = setTimeout(function () {
-                if (dock.classList.contains('sub-open') && pointInSubKeep(dock.__lastPointer)) { scheduleSubClose(); return; }
+                // 以瀏覽器原生 :hover 為準：只要指標此刻仍在清單或其子項上，就不收。
+                let stay = false;
+                try { stay = !!(subring && subring.matches(':hover')); } catch (e) { stay = false; }
+                if (!stay && dock.classList.contains('sub-open') && dock.__lastPointer && (Date.now() - (dock.__lastPointerAt || 0) < 800) && pointInSubKeep(dock.__lastPointer)) stay = true;
+                if (stay) { scheduleSubClose(); return; }
                 closeSub();
             }, 320);
         };
@@ -669,7 +673,13 @@
             clearTimeout(closeTimer);
             if (dock.__pinned) return;
             closeTimer = setTimeout(function () {
-                if (pointInKeep(dock.__lastPointer)) { closeLater(); return; }
+                // 關鍵：收起前以原生 :hover 狀態再確認。dock 是主圓點/子圓點/承接層的祖先，
+                // 只要指標此刻還停在任一後代元素上，dock.matches(':hover') 就為 true，
+                // 即使中間漏掉了 pointermove/pointerenter 事件，也絕不會誤收。
+                let stay = false;
+                try { stay = dock.matches(':hover'); } catch (e) { stay = false; }
+                if (!stay && dock.__lastPointer && (Date.now() - (dock.__lastPointerAt || 0) < 800) && pointInKeep(dock.__lastPointer)) stay = true;
+                if (stay) { closeLater(); return; }
                 dock.classList.remove('is-open'); closeSub();
             }, 450);
         };
@@ -677,6 +687,7 @@
         // 避免從主點移到子點、橫越中間空隙時子點先縮回。
         const onDocMove = function (ev) {
             dock.__lastPointer = { x: ev.clientX, y: ev.clientY };
+            dock.__lastPointerAt = Date.now();
             if (!dock.classList.contains('is-open') || dock.__pinned) return;
             const c = dock.__acuCenter; if (!c) return;
             const z1 = dock.__l1Zone;
