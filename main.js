@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.31';
+    const ACU_UI_VERSION = 'v23.32';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -1604,10 +1604,6 @@
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-subgroup:hover {
                     background: var(--acu-btn-active-bg, #d35400); border-color: var(--acu-btn-active-bg, #d35400); color: var(--acu-btn-active-text, #fff);
-                }
-                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subgroup::after {
-                    content: ''; width: 7px; height: 7px; margin-left: 2px; border-radius: 50%;
-                    background: currentColor; opacity: 0.85; flex: 0 0 auto;
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-subring {
                     position: absolute; left: 0; top: 0; width: 190px; max-height: 62vh;
