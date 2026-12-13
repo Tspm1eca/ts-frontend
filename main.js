@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.32';
+    const ACU_UI_VERSION = 'v23.33';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -1609,8 +1609,8 @@
                     position: absolute; left: 0; top: 0; width: 190px; max-height: 62vh;
                     overflow-y: auto; overflow-x: hidden; box-sizing: border-box;
                     display: flex; flex-direction: column; gap: 6px; padding: 8px;
-                    background: var(--acu-bg-panel, #fff); border: 1px solid var(--acu-border, #ccc);
-                    border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.32);
+                    background: transparent; border: none;
+                    border-radius: 0; box-shadow: none;
                     z-index: 4; opacity: 0; visibility: hidden; pointer-events: none;
                     transform: scale(0.9); transition: opacity 0.16s ease, transform 0.2s ease;
                 }
