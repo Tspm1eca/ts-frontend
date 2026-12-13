@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.36';
+    const ACU_UI_VERSION = 'v23.37';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -877,6 +877,8 @@
     let acuDbgEl = null;
     const acuDbgHud = () => {
         try {
+            // 除錯框預設隱藏；需要時在 console 執行 localStorage.setItem('acu_debug','1') 後重載即可顯示
+            if (localStorage.getItem('acu_debug') !== '1') { try { if (acuDbgEl && acuDbgEl.isConnected) acuDbgEl.remove(); } catch (e) {} return; }
             const { $ } = getCore();
             let doc = document;
             try { const w = $ && $('.acu-wrapper')[0]; if (w && w.ownerDocument) doc = w.ownerDocument; } catch (e) {}
