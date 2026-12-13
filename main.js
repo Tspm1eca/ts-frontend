@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.33';
+    const ACU_UI_VERSION = 'v23.34';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -59,6 +59,7 @@
     let anchorTimer = null;
     let anchorWantRebuild = false;
     let lastAnchorRebuildAt = 0;
+    let reconcileTick = 0;
     let turnBaselineFrozen = false;
     let unfreezeTimer = null;
     let stBindTimer = null;
@@ -4037,17 +4038,23 @@ ${allTableNames.map(tName => {
             }
             insertHtmlToPage(html);
 
-            if (showDash && dashPos === 'embedded') {
-                 const dashHtml = renderDashboard(tables, true);
-                 injectEmbeddedDashboard(dashHtml, `acu-theme-${config.theme}`, cssVars);
-            } else {
-                 $('.acu-embedded-dashboard-container').remove();
-            }
+            try {
+                if (showDash && dashPos === 'embedded') {
+                     const dashHtml = renderDashboard(tables, true);
+                     injectEmbeddedDashboard(dashHtml, `acu-theme-${config.theme}`, cssVars);
+                } else {
+                     $('.acu-embedded-dashboard-container').remove();
+                }
 
-            if (optionBtnContent) {
-                injectIndependentOptions(optionBtnContent, `acu-theme-${config.theme}`, cssVars);
-            } else {
-                $('.acu-embedded-options-container').remove();
+                if (optionBtnContent) {
+                    injectIndependentOptions(optionBtnContent, `acu-theme-${config.theme}`, cssVars);
+                } else {
+                    $('.acu-embedded-options-container').remove();
+                }
+            } catch (injErr) {
+                // 關鍵：儀表盤/按鈕注入出錯時，絕不能跳過下面的 bindEvents，
+                // 否則新面板 DOM 沒有任何事件（右鍵選單、切換表格都會失效）。
+                console.error('[ACU UI] 儀表盤/按鈕注入失敗（已忽略，事件仍會綁定）:', injErr);
             }
 
             bindEvents(tables);
@@ -4489,7 +4496,20 @@ ${allTableNames.map(tName => {
             scheduleChatAnchorSync({ rebuild: true, delay: 0 });
             return;
         }
-        if (isManagedChatSurface()) return; // 托管 / 球模式：位置與顯示由滾動、拖曳邏輯維護
+        if (isManagedChatSurface()) {
+            // 托管 / 球模式：位置與顯示由滾動、拖曳維護；但若 MVU「重新處理變量」等
+            // 使底層資料變動，這裡定期偵測並刷新面板（會重新綁定事件），避免右鍵選單、
+            // 切換表格等互動在資料更新後失效。
+            try {
+                if ((++reconcileTick % 2) === 0) {
+                    const d = getTableData(true);
+                    if (d && sigOf(d) !== lastPaintedDataSig) {
+                        scheduleChatAnchorSync({ rebuild: true, delay: 0 });
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            return;
+        }
         if (placeChatAnchors()) scheduleChatAnchorSync({ delay: 0 });
     };
 
