@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.30';
+    const ACU_UI_VERSION = 'v23.31';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -1580,7 +1580,7 @@
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot i { pointer-events: none; font-size: 12px; }
                 .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot span { overflow: hidden; text-overflow: ellipsis; }
-                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subdot-action { border-color: var(--acu-highlight, #d35400); color: var(--acu-highlight, #d35400); }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subdot-action { border-color: var(--acu-cat, var(--acu-border, #ccc)); color: var(--acu-cat, var(--acu-text-main, #333)); }
                 .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot {
                     opacity: 1; pointer-events: auto; transform: translate(0, -50%) scale(1);
                 }
@@ -1636,6 +1636,34 @@
                 }
                 .acu-managed-host.acu-ball-host .acu-ball-subring .acu-subpill.active {
                     background: var(--acu-btn-active-bg, #d35400); color: var(--acu-btn-active-text, #fff); border-color: var(--acu-btn-active-bg, #d35400);
+                }
+                /* ===== 子圓點分類配色：統一樣式，僅以顏色區分三類（表格／填表按鍵／其餘）===== */
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-table,
+                .acu-managed-host.acu-ball-host .acu-ball-subring .acu-subpill.acu-cat-table { --acu-cat: #3ba6ff; --acu-cat-bg: rgba(59,166,255,0.20); }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-form { --acu-cat: #35c07a; --acu-cat-bg: rgba(53,192,122,0.20); }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-other { --acu-cat: #b07bff; --acu-cat-bg: rgba(176,123,255,0.20); }
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-table,
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-form,
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-cat-other,
+                .acu-managed-host.acu-ball-host .acu-ball-subring .acu-subpill.acu-cat-table {
+                    background: var(--acu-cat-bg); border: 1px solid var(--acu-cat); color: var(--acu-cat);
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-table:hover,
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-form:hover,
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-other:hover,
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subgroup.acu-cat-table:hover,
+                .acu-managed-host.acu-ball-host .acu-ball-subring .acu-subpill.acu-cat-table:hover {
+                    background: var(--acu-cat); color: #fff; border-color: var(--acu-cat); box-shadow: 0 6px 16px rgba(0,0,0,0.28);
+                }
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-table.active,
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-form.active,
+                .acu-managed-host.acu-ball-host .acu-ball-dock.is-open .acu-ball-ring .acu-subdot.acu-cat-other.active,
+                .acu-managed-host.acu-ball-host .acu-ball-subring .acu-subpill.acu-cat-table.active {
+                    background: var(--acu-cat); color: #fff; border-color: var(--acu-cat);
+                }
+                /* 表格群組鈕改為與同類一致的樣式（不再實心大色塊）*/
+                .acu-managed-host.acu-ball-host .acu-ball-ring .acu-subdot.acu-subgroup.acu-cat-table {
+                    background: var(--acu-cat-bg); color: var(--acu-cat); border-color: var(--acu-cat);
                 }
                 .acu-managed-host.acu-ball-host .acu-data-display {
                     position: fixed; left: auto; right: auto; bottom: auto; top: auto;
@@ -3940,10 +3968,10 @@ ${allTableNames.map(tName => {
                 const ballTables = orderedNames.filter(name => !hiddenTables.includes(name));
                 let subdots = '';
                 if (showDash && dashPos === 'panel') {
-                    subdots += `<button class="acu-nav-btn acu-subdot${currentTabName === TAB_DASHBOARD ? ' active' : ''}" data-table="${TAB_DASHBOARD}" title="仪表盘"><i class="fa-solid fa-tachometer-alt"></i><span>仪表盘</span></button>`;
+                    subdots += `<button class="acu-nav-btn acu-subdot acu-cat-other${currentTabName === TAB_DASHBOARD ? ' active' : ''}" data-table="${TAB_DASHBOARD}" title="仪表盘"><i class="fa-solid fa-tachometer-alt"></i><span>仪表盘</span></button>`;
                 }
                 if (ballTables.length) {
-                    subdots += `<button class="acu-subdot acu-subgroup" type="button" data-group="tables" title="表格列表（共 ${ballTables.length} 张，移入展开）"><i class="fa-solid fa-table-list"></i><span>表格</span></button>`;
+                    subdots += `<button class="acu-subdot acu-subgroup acu-cat-table" type="button" data-group="tables" title="表格列表（共 ${ballTables.length} 张，移入展开）"><i class="fa-solid fa-table-list"></i><span>表格</span></button>`;
                 }
                 const actionLabelMap = {
                     'acu-btn-open-db': '数据库',
@@ -3955,8 +3983,9 @@ ${allTableNames.map(tName => {
                     if (k === 'acu-btn-toggle') return;
                     const raw = actionBtns[k];
                     if (!raw) return;
+                    const catCls = k.indexOf('acu-manual-btn-') === 0 ? ' acu-cat-form' : ' acu-cat-other';
                     let html = String(raw)
-                        .replace('class="acu-action-btn', 'class="acu-action-btn acu-subdot acu-subdot-action');
+                        .replace('class="acu-action-btn', 'class="acu-action-btn acu-subdot acu-subdot-action' + catCls);
                     if (!/<span[\s>]/i.test(html)) {
                         const idm = html.match(/id="([^"]+)"/);
                         const key = idm ? idm[1] : k;
@@ -3970,7 +3999,7 @@ ${allTableNames.map(tName => {
                 ballTables.forEach(name => {
                     const iconClass = getIconForTableName(name);
                     const active = currentTabName === name ? ' active' : '';
-                    subPills += `<button class="acu-nav-btn acu-subpill${active}" data-table="${escapeHtml(name)}" title="${escapeHtml(name)}"><i class="fa-solid ${iconClass}"></i><span>${escapeHtml(name)}</span></button>`;
+                    subPills += `<button class="acu-nav-btn acu-subpill acu-cat-table${active}" data-table="${escapeHtml(name)}" title="${escapeHtml(name)}"><i class="fa-solid ${iconClass}"></i><span>${escapeHtml(name)}</span></button>`;
                 });
                 const subringHtml = subPills ? `<div class="acu-ball-subring" id="acu-ball-subring">${subPills}</div>` : '';
                 html = `
