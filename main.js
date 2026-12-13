@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.35';
+    const ACU_UI_VERSION = 'v23.36';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -4540,6 +4540,22 @@ ${allTableNames.map(tName => {
         if (placeChatAnchors()) scheduleChatAnchorSync({ delay: 0 });
     };
 
+    // 捕獲階段(document, capture)事件委派：不依賴具體 DOM 節點是否被重建/替換，
+    // 只要事件冒泡前先經過 document 捕獲階段就一定命中，可用來救援被外部（MVU/聊天重繪）
+    // 換掉而遺失事件綁定的內嵌儀表盤互動。
+    let captureDoc = null;
+    let captureDispatch = null;
+    const installCaptureDelegation = (doc) => {
+        if (!doc || doc.__acuCaptureBound) return;
+        doc.__acuCaptureBound = true;
+        const h = function (ev) {
+            try { if (captureDispatch) captureDispatch(ev); }
+            catch (e) { console.error('[ACU UI] capture dispatch error:', e); }
+        };
+        try { doc.addEventListener('click', h, true); doc.addEventListener('contextmenu', h, true); } catch (e) {}
+        captureDoc = doc;
+    };
+
     const releaseTurnBaseline = () => {
         clearTimeout(unfreezeTimer);
         unfreezeTimer = setTimeout(() => {
@@ -5250,6 +5266,52 @@ ${allTableNames.map(tName => {
                  }
              }
         });
+
+        // 安裝/更新捕獲階段委派（每個 document 只裝一次；dispatcher 每次 bindEvents 更新為最新閉包）
+        try {
+            const _wEl = $('.acu-wrapper')[0] || $('#chat')[0] || (document.body || null);
+            const _docs = [];
+            try { _docs.push(document); } catch (e) {}
+            try { if (_wEl && _wEl.ownerDocument) _docs.push(_wEl.ownerDocument); } catch (e) {}
+            try { if (window.parent && window.parent.document) _docs.push(window.parent.document); } catch (e) {}
+            _docs.forEach(function (d) { try { installCaptureDelegation(d); } catch (e) {} });
+        } catch (e) {}
+        captureDispatch = function (ev) {
+            try {
+                const t = ev.target;
+                if (!t || !t.closest) return;
+                if (ev.type === 'contextmenu') {
+                    const di = t.closest('.acu-dash-data-item');
+                    if (di) { ev.preventDefault(); ev.stopPropagation(); dbgCtx++; acuDbgHud(); showDashboardItemMenu(ev, di); }
+                    return;
+                }
+                if (ev.type === 'click') {
+                    if (t.closest('.acu-ball-dock')) return; // 球 dock 交給原本邏輯
+                    if (isEditingOrder) return;
+                    const nav = t.closest('.acu-nav-btn[data-table]');
+                    if (nav) {
+                        ev.stopPropagation();
+                        dbgNav++; acuDbgHud();
+                        const name = $(nav).data('table');
+                        if (!name) return;
+                        if ($(nav).hasClass('active')) closePanel(); else switchTab(name);
+                        return;
+                    }
+                    if (isMultiSelectMode) return;
+                    const inter = t.closest('.acu-dash-interactive');
+                    if (inter) {
+                        if (t.closest('.acu-dash-insert-btn')) return;
+                        ev.stopPropagation();
+                        dbgCell++; acuDbgHud();
+                        const tn = $(inter).data('tname'), r = $(inter).data('row'), c = $(inter).data('col');
+                        if (tn && tables[tn]) { const row = tables[tn].rows[r]; if (row) showQuickView(row, tables[tn].headers, tn, c, r); }
+                        return;
+                    }
+                    const cell = t.closest('.acu-cell');
+                    if (cell) { ev.stopPropagation(); dbgCell++; acuDbgHud(); showCellMenu(ev, cell); return; }
+                }
+            } catch (e) { console.error('[ACU UI] capture dispatch error:', e); }
+        };
 
         bindDataAreaEvents();
     };
