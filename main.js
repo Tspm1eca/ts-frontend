@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.34';
+    const ACU_UI_VERSION = 'v23.35';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -60,6 +60,7 @@
     let anchorWantRebuild = false;
     let lastAnchorRebuildAt = 0;
     let reconcileTick = 0;
+    let dbgRender = 0, dbgNav = 0, dbgCtx = 0, dbgCell = 0, dbgErr = '', dbgTables = '', dbgMode = '', dbgDash = '';
     let turnBaselineFrozen = false;
     let unfreezeTimer = null;
     let stBindTimer = null;
@@ -872,6 +873,29 @@
         for (let i = 0; i < raw.length; i++) hash = ((hash << 5) + hash) ^ raw.charCodeAt(i);
         return raw.length + ':' + (hash >>> 0).toString(16);
     };
+
+    let acuDbgEl = null;
+    const acuDbgHud = () => {
+        try {
+            const { $ } = getCore();
+            let doc = document;
+            try { const w = $ && $('.acu-wrapper')[0]; if (w && w.ownerDocument) doc = w.ownerDocument; } catch (e) {}
+            if (!acuDbgEl || !acuDbgEl.isConnected || acuDbgEl.ownerDocument !== doc) {
+                acuDbgEl = doc.getElementById('acu-debug-hud');
+                if (!acuDbgEl) {
+                    acuDbgEl = doc.createElement('div');
+                    acuDbgEl.id = 'acu-debug-hud';
+                    acuDbgEl.style.cssText = 'position:fixed;left:6px;top:6px;z-index:2147483600;background:rgba(0,0,0,.72);color:#7f7;font:11px/1.35 monospace;padding:4px 6px;border-radius:6px;max-width:360px;pointer-events:none;white-space:pre-wrap;';
+                    (doc.body || doc.documentElement).appendChild(acuDbgEl);
+                }
+            }
+            acuDbgEl.textContent = 'ACU ' + ACU_UI_VERSION + ' [' + (dbgMode || '?') + '/' + (dbgDash || '?') + ']\nrender#' + dbgRender + ' tables:' + (dbgTables || '0') + '\nnav:' + dbgNav + ' ctx:' + dbgCtx + ' cell:' + dbgCell + '\nerr:' + (dbgErr || '-');
+        } catch (e) {}
+    };
+    try {
+        window.addEventListener('error', function (ev) { dbgErr = String((ev && (ev.message || (ev.error && ev.error.message) || ev.error)) || '').slice(0, 200); acuDbgHud(); });
+        window.addEventListener('unhandledrejection', function (ev) { dbgErr = ('promise:' + String((ev && ev.reason && (ev.reason.message || ev.reason)) || '')).slice(0, 200); acuDbgHud(); });
+    } catch (e) {}
 
     const escapeHtml = (text) => String(text)
         .replace(/&/g, '&amp;')
@@ -4063,6 +4087,9 @@ ${allTableNames.map(tName => {
                 $('.acu-panel-content').scrollTop(globalScrollTop);
             }
             if (isEditingOrder) initSortable();
+            dbgRender++;
+            try { dbgMode = isManagedChatSurface() ? 'ball' : 'classic'; dbgDash = config.dashboardPosition || ''; const _ks = Object.keys(tables); dbgTables = _ks.length + (_ks.length ? ' ' + _ks.slice(0, 6).join(',') : ''); } catch (e) {}
+            acuDbgHud();
             lastPaintedDataSig = sigOf(rawData);
             lastPaintedSnapSig = sigOf(loadSnapshot());
         } catch(e) { console.error("UI Render Error:", e); }
@@ -4842,6 +4869,7 @@ ${allTableNames.map(tName => {
 
         $('.acu-nav-btn').off('click').on('click', function(e) {
             e.stopPropagation();
+            dbgNav++; acuDbgHud();
             if (isEditingOrder) return;
             const tableName = $(this).data('table');
             if ($(this).hasClass('active')) { closePanel(); } else { switchTab(tableName); }
@@ -5440,6 +5468,7 @@ ${allTableNames.map(tName => {
 
     const showCellMenu = (e, cell) => {
         const { $ } = getCore();
+        dbgCell++; acuDbgHud();
         $('.acu-cell-menu, .acu-menu-backdrop').remove();
         const backdrop = $('<div class="acu-menu-backdrop"></div>');
         $('body').append(backdrop);
@@ -5557,6 +5586,7 @@ ${allTableNames.map(tName => {
 
     const showDashboardItemMenu = (e, itemEl) => {
         const { $ } = getCore();
+        dbgCtx++; acuDbgHud();
         $('.acu-cell-menu, .acu-menu-backdrop').remove();
         const backdrop = $('<div class="acu-menu-backdrop"></div>');
         $('body').append(backdrop);
