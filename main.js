@@ -9,7 +9,7 @@
 
     const SCRIPT_ID = 'acu_visualizer_ui_v20_pagination';
     // 版本号：儀表盤標題右側顯示，用於確認酒館是否已載入最新版
-    const ACU_UI_VERSION = 'v23.38';
+    const ACU_UI_VERSION = 'v23.39';
     const STORAGE_KEY_TABLE_ORDER = 'acu_table_order';
     const STORAGE_KEY_ACTION_ORDER = 'acu_action_order';
     const STORAGE_KEY_ACTIVE_TAB = 'acu_active_tab';
@@ -4445,6 +4445,7 @@ ${allTableNames.map(tName => {
 
         const dashPos = config.dashboardPosition;
         const $aiBlock = getLatestAiMessageBlock($);
+        let dashReinjected = false;
         if ($aiBlock.length) {
             const $dash = $('.acu-embedded-dashboard-container');
             const $opts = $('.acu-embedded-options-container');
@@ -4455,10 +4456,19 @@ ${allTableNames.map(tName => {
             if ($opts.length && $opts.parent()[0] !== $aiBlock[0]) $aiBlock.append($opts);
             if (!$('.acu-embedded-dashboard-container').length && lastEmbeddedDashPayload && config.showDashboard !== false && dashPos === 'embedded') {
                 injectEmbeddedDashboard(lastEmbeddedDashPayload.htmlContent, lastEmbeddedDashPayload.themeClass, lastEmbeddedDashPayload.cssVars);
+                dashReinjected = true;
             }
             if (!$('.acu-embedded-options-container').length && lastEmbeddedOptPayload && config.showOptionPanel !== false) {
                 injectIndependentOptions(lastEmbeddedOptPayload.htmlContent, lastEmbeddedOptPayload.themeClass, lastEmbeddedOptPayload.cssVars);
+                dashReinjected = true;
             }
+        }
+        if (dashReinjected) {
+            // 被外部重繪（如 MVU 重新處理變量）移除後，這裡會用 lastEmbeddedDashPayload 重新注入。
+            // 首次注入分支只綁了標題摺疊，沒有套 bindEvents 的全套動態事件（.acu-tab-btn 等）。
+            // 排一次完整 rebuild（renderInterface(true) → bindEvents）把事件全部補回並重讀資料。
+            scheduleChatAnchorSync({ rebuild: true, delay: 0 });
+            return false;
         }
 
         const wantDash = config.showDashboard !== false && dashPos === 'embedded';
@@ -5288,6 +5298,19 @@ ${allTableNames.map(tName => {
                 }
                 if (ev.type === 'click') {
                     if (t.closest('.acu-ball-dock')) return; // 球 dock 交給原本邏輯
+                    const tabBtn = t.closest('.acu-tab-btn');
+                    if (tabBtn && !t.closest('.acu-slot-setting-btn')) {
+                        // 與 bindDynamicContentEvents 的 .acu-tab-btn handler 相同（DOM 被重繪、直接綁定遺失時兜底）
+                        ev.stopPropagation();
+                        const $container = $(tabBtn).closest('.acu-dash-card');
+                        const index = $(tabBtn).index();
+                        $container.find('.acu-tab-btn').removeClass('active');
+                        $(tabBtn).addClass('active');
+                        const $panes = $container.find('.acu-tab-pane');
+                        $panes.removeClass('active');
+                        if ($panes.length > index) $panes.eq(index).addClass('active');
+                        return;
+                    }
                     if (isEditingOrder) return;
                     const nav = t.closest('.acu-nav-btn[data-table]');
                     if (nav) {
